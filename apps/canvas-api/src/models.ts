@@ -40,7 +40,7 @@ const chat = identity.extend({
 }).strict();
 
 async function imageUrl(user: string, key: string) {
-    const { rows: [asset] } = await db.query(`SELECT profile_id,object_key FROM canvas.assets WHERE user_id=$1
+    const { rows: [asset] } = await db.query(`SELECT profile_id,object_key FROM canvas.visible_assets WHERE user_id=$1
         AND collection='images' AND storage_key=$2 AND object_key IS NOT NULL`, [user, key]);
     if (!asset || !process.env.CANVAS_S3_ORIGINS) throw new ApiError(422, "参考图片不可用");
     const { storage, profile } = await import("./storage.js");

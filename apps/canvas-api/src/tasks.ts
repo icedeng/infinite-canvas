@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { db, transaction } from "./db.js";
-import { account, admin, ApiError } from "./session.js";
+import { account, admin, ApiError, recheck } from "./session.js";
 
 export const tasks = Router();
 const uuid = z.string().uuid();
@@ -35,10 +35,15 @@ async function inspect(req: Request, res: Response, outputId?: string) {
     const result = await transaction(async client => {
         const current = await account(req, client);
         const { rows: [task] } = await client.query(`SELECT ${columns},t.user_id,
-            EXISTS (SELECT 1 FROM canvas.media_jobs WHERE task_id=t.id AND suspended) AS suspended
-            FROM canvas.generation_tasks t
+            coalesce(j.suspended,false) AS suspended,
+            CASE WHEN j.task_id IS NOT NULL THEN coalesce((j.input->'options'->>'count')::double precision,1) END AS requested,
+            jsonb_array_length(j.sources) AS received
+            FROM canvas.generation_tasks t LEFT JOIN canvas.media_jobs j ON j.task_id=t.id
             JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, current.admin]);
         const outputs = task ? (await client.query(`SELECT o.id, o.ordinal, a.mime, a.bytes,
+            (SELECT json_build_object('version',r.version,'state',r.state,'reason',r.reason,'at',r.created_at,'actor',u.username)
+                FROM canvas.output_reviews r JOIN canvas.users u ON u.id=r.actor_id
+                WHERE r.output_id=o.id ORDER BY r.version DESC LIMIT 1) AS review,
             CASE WHEN o.id=$3 THEN o.body END AS body,
             CASE WHEN o.id=$3 THEN a.profile_id END AS profile,
             CASE WHEN o.id=$3 THEN a.object_key END AS key
@@ -54,7 +59,7 @@ async function inspect(req: Request, res: Response, outputId?: string) {
     });
     if (result.error) throw result.error;
     if (!outputId) {
-        return res.json({ ...result.detail, outputs: result.outputs.map(({ id, ordinal, mime, bytes }) => ({ id, ordinal, mime, bytes })) });
+        return res.json({ ...result.detail, outputs: result.outputs.map(({ id, ordinal, mime, bytes, review }) => ({ id, ordinal, mime, bytes, review })) });
     }
     const output = result.outputs[0];
     if (output.body !== null) return res.json({ text: output.body });
@@ -69,4 +74,30 @@ tasks.get("/:id", async (req, res) => { await inspect(req, res); });
 tasks.post("/:id/outputs/:outputId/preview", async (req, res) => {
     z.object({}).strict().parse(req.body);
     await inspect(req, res, uuid.parse(req.params.outputId));
+});
+
+tasks.post("/:id/outputs/:outputId/review",async (req,res) => {
+    const id = uuid.parse(req.params.id);
+    const outputId = uuid.parse(req.params.outputId);
+    const { password,reason,state,version } = z.object({
+        password:z.string().min(1),reason:z.string().trim().min(1),
+        state:z.enum(["pending","verified","restricted"]),version:z.number().int().nonnegative(),
+    }).strict().parse(req.body);
+    await recheck(req,password);
+    await transaction(async client => {
+        const actor = await admin(req,client);
+        const { rows:[output] } = await client.query(`SELECT user_id,asset_id FROM canvas.task_outputs
+            WHERE task_id=$1 AND id=$2 FOR UPDATE`,[id,outputId]);
+        if (!output) throw new ApiError(404,"任务或输出不存在");
+        if (!output.asset_id && state==="restricted") throw new ApiError(409,"已写入作品的文本无法单独限制展示");
+        const { rows:[prior] } = await client.query(`SELECT version,state FROM canvas.output_reviews
+            WHERE output_id=$1 ORDER BY version DESC LIMIT 1`,[outputId]);
+        if ((prior?.version ?? 0)!==version) throw new ApiError(409,"复核记录已变化，请刷新后重试");
+        if (prior?.state==="restricted" && state==="pending") throw new ApiError(409,"解除展示限制前请先核实结果");
+        await client.query(`INSERT INTO canvas.output_reviews(output_id,version,state,actor_id,reason)
+            VALUES ($1,$2,$3,$4,$5)`,[outputId,version+1,state,actor.id,reason]);
+        await client.query(`INSERT INTO canvas.audit_logs(actor_id,action,subject_id,resource_id,output_id,request_id)
+            VALUES ($1,$2,$3,$4,$5,$6)`,[actor.id,`review.${state}`,output.user_id,id,outputId,res.locals.requestId]);
+    });
+    res.sendStatus(204);
 });

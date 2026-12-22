@@ -4,7 +4,7 @@ import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import type { ModelAdapter, ModelRequestOptions } from "./types";
 
 type Request = (path: string, body?: object, signal?: AbortSignal | null) => Promise<Response>;
-type Snapshot = ModelTask & { pollSeconds: number };
+type Snapshot = ModelTask & { pollSeconds: number; blocked: boolean };
 
 function imageKey(image: { storageKey?: string }) {
     if (!image.storageKey) throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
@@ -46,7 +46,7 @@ export function createCloudModels(projectId: string, request: Request, revision:
         async wait(id,{ signal,target,resume,onTerminalFailure } = {}) {
             let task = await read(id,signal);
             assertModelTaskTarget(task,id,target);
-            if (resume && task.status === "paused") task = await read(id,signal,"resume");
+            if (resume && task.status === "paused" && !task.blocked) task = await read(id,signal,"resume");
             for (;;) {
                 assertModelTaskTarget(task,id,target);
                 if (task.status === "completed") return task;

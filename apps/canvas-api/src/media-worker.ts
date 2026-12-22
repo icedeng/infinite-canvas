@@ -91,7 +91,7 @@ async function prepare(job: Job, signal: AbortSignal) {
     for (const [field,value] of Object.entries(fields)) if (value !== undefined) body.set(field,String(value));
     let total = 0;
     for (const key of input.images) {
-        const { rows: [asset] } = await db.query(`SELECT a.* FROM canvas.media_inputs m JOIN canvas.assets a
+        const { rows: [asset] } = await db.query(`SELECT a.* FROM canvas.media_inputs m JOIN canvas.visible_assets a
             ON a.user_id=m.user_id AND a.id=m.asset_id WHERE m.task_id=$1 AND a.storage_key=$2`, [job.task_id,key]);
         if (!asset || (total += Number(asset.bytes)) > timing.CANVAS_MEDIA_RESPONSE_BYTES) throw new ApiError(422, "参考图不可用或合计大小超出限制");
         const store = storage(await profile(asset.profile_id));

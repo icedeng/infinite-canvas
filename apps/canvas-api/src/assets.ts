@@ -103,7 +103,7 @@ assets.post("/:id/complete", async (req, res) => {
 assets.post("/resolve", async (req, res) => {
     const user = await account(req);
     const { collection, key } = binding.parse(req.body);
-    const { rows: [asset] } = await db.query(`SELECT profile_id, object_key,original_mime FROM canvas.assets
+    const { rows: [asset] } = await db.query(`SELECT profile_id, object_key,original_mime FROM canvas.visible_assets
         WHERE user_id = $1 AND collection = $2 AND storage_key = $3 AND object_key IS NOT NULL`, [user.id, collection, key]);
     if (!asset) return void res.json(null);
     const store = storage(await profile(asset.profile_id));
@@ -114,7 +114,7 @@ assets.post("/resolve", async (req, res) => {
 assets.post("/read-urls", async (req, res) => {
     const user = await account(req);
     const { ids } = z.object({ ids: z.array(uuid).nonempty() }).strict().parse(req.body);
-    const { rows } = await db.query(`SELECT id, profile_id, object_key FROM canvas.assets
+    const { rows } = await db.query(`SELECT id, profile_id, object_key FROM canvas.visible_assets
         WHERE user_id = $1 AND id = ANY($2::uuid[]) AND object_key IS NOT NULL`, [user.id, ids]);
     if (rows.length !== new Set(ids).size) throw new ApiError(404, "文件不存在或尚未归档");
     const urls: Record<string, string> = {};

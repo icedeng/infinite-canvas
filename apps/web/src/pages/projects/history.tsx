@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
-import { taskStates, type PersonalTask } from "@infinite-canvas/shared/wayvia";
+import { reviewStates, taskStates, type PersonalTask } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 export function MediaHistory() {
@@ -59,7 +59,9 @@ export function MediaHistory() {
                     {task.problem && <p className="mt-2 text-sm text-destructive">{task.problem}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {task.outputs.map(item => <Button key={item.id} disabled={pending} variant="outline" onClick={() => void open(item)}>查看结果 {item.ordinal+1}</Button>)}
+                    {task.outputs.map(item => <Button key={item.id} disabled={pending || item.review==="restricted"} variant="outline" onClick={() => void open(item)}>
+                        结果 {item.ordinal+1} · {item.review ? reviewStates[item.review] : "查看"}
+                    </Button>)}
                     {task.suspended && <Button disabled={pending} onClick={() => setAction({ task,resume: true })}>{task.status === "queued" ? "继续排队" : task.status === "waiting" ? "继续查询" : "补归档"}</Button>}
                     {["queued","running","waiting"].includes(task.status) && <Button disabled={pending} variant="ghost" onClick={() => setAction({ task,resume: false })}>取消任务</Button>}
                 </div>

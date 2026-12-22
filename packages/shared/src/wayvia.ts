@@ -161,10 +161,16 @@ export type GenerationSummary = {
     model: string; scriptId: string; status: string; problem: string | null;
     createdAt: string; endedAt: string | null; requestId: string;
 };
-export type GenerationOutput = { id: string; ordinal: number; mime: string | null; bytes: string | null };
-export type GenerationDetail = GenerationSummary & { outputs: GenerationOutput[]; suspended: boolean };
+export const reviewStates = { pending:"待复核", verified:"已核实", restricted:"已限制展示" };
+export type GenerationOutput = {
+    id: string; ordinal: number; mime: string | null; bytes: string | null;
+    review: { state:keyof typeof reviewStates; version:number; reason:string; actor:string; at:string } | null;
+};
+export type GenerationDetail = GenerationSummary & {
+    outputs: GenerationOutput[]; suspended: boolean; requested:number|null; received:number|null;
+};
 export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
-    taskId: string; outputs: { id: string; ordinal: number; mime: string }[];
+    taskId: string; outputs: { id: string; ordinal: number; mime: string; review:keyof typeof reviewStates|null }[];
 };
 export const taskStates: Record<string, string> = {
     queued: "排队中", running: "执行中", waiting: "等待上游", archiving: "归档中", completed: "已完成",

@@ -45,24 +45,27 @@ export const queue = Router();
 
 async function snapshot(user: string, id: string) {
     const { rows: [row] } = await db.query(`SELECT j.client_id,j.input->'target' AS target,j.updated_at,j.suspended,
-        t.kind,t.model,t.status,t.problem,t.created_at,
+        t.kind,t.model,t.status,t.problem,t.created_at,coalesce((j.input->'options'->>'count')::double precision,1) AS requested,
         (SELECT json_agg(json_build_object('key',a.storage_key,'collection',a.collection,'mimeType',a.mime) ORDER BY o.ordinal)
-            FROM canvas.task_outputs o JOIN canvas.assets a ON a.user_id=o.user_id AND a.id=o.asset_id
-            WHERE o.task_id=t.id AND o.user_id=t.user_id) AS outputs
+            FROM canvas.task_outputs o JOIN canvas.visible_assets a ON a.user_id=o.user_id AND a.id=o.asset_id
+            WHERE o.task_id=t.id AND o.user_id=t.user_id
+            HAVING min(o.ordinal)=0 AND max(o.ordinal)+1=count(*)) AS outputs
         FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id WHERE j.user_id=$1 AND j.client_id=$2`, [user,id]);
     if (!row) throw new ApiError(404, "生成任务不存在或未被受理");
-    const status: ModelTask["status"] = ["queued","waiting","archiving","running"].includes(row.status)
+    // 画布按数组位置回填。缺项或限制展示时保留绑定，避免后续结果错位。
+    const blocked = row.status === "completed" && (row.outputs?.length ?? 0) < row.requested;
+    const status: ModelTask["status"] = blocked ? "paused" : ["queued","waiting","archiving","running"].includes(row.status)
         ? row.suspended ? "paused" : "running"
         : ["archive_failed","partial"].includes(row.status) ? "paused" : row.status === "unknown" ? "interrupted" : row.status;
     const task: ModelTask = {
         taskId: row.client_id, target: row.target, model: row.model, action: row.kind, status,
         revision: row.updated_at.toISOString(), createdAt: row.created_at.getTime(), updatedAt: row.updated_at.getTime(),
-        result: row.kind === "image" ? row.outputs ?? undefined : row.outputs?.[0],
-        message: row.problem ?? undefined,
+        result: status !== "completed" ? undefined : row.kind === "image" ? row.outputs : row.outputs[0],
+        message: blocked ? "部分结果暂不可用，请在媒体生成记录中查看其他结果。解除限制后重新打开画布。" : row.problem ?? undefined,
         code: status === "cancelled" ? "MODEL_TASK_CANCELLED" : status === "paused" ? "MODEL_TASK_PAUSED" :
             status === "interrupted" ? "MODEL_TASK_INTERRUPTED" : status === "failed" ? "MODEL_FAILED" : undefined,
     };
-    return { ...task, stage: row.status, pollSeconds: timing.CANVAS_POLL_SECONDS };
+    return { ...task, stage: row.status, blocked, pollSeconds: timing.CANVAS_POLL_SECONDS };
 }
 
 media.post("/", async (req, res) => {
@@ -97,7 +100,7 @@ media.post("/", async (req, res) => {
             VALUES ($1,$2,$3,$4,$5,$6)`, [task.id,user.id,taskId,input,version,store.id]);
         if (kind !== "audio" && input.images.length) {
             const found = await client.query(`INSERT INTO canvas.media_inputs (user_id,task_id,asset_id)
-                SELECT user_id,$2,id FROM canvas.assets WHERE user_id=$1 AND collection='images' AND object_key IS NOT NULL
+                SELECT user_id,$2,id FROM canvas.visible_assets WHERE user_id=$1 AND collection='images' AND object_key IS NOT NULL
                 AND storage_key=ANY($3::text[])`, [user.id,task.id,input.images]);
             if (found.rowCount !== new Set(input.images).size) throw new ApiError(422, "参考图不存在或尚未归档");
         }
@@ -111,7 +114,8 @@ media.get("/", async (req,res) => {
     const { before,count } = z.object({ before: uuid.optional(),count: z.coerce.number().positive().int() }).strict().parse(req.query);
     const { rows } = await db.query(`SELECT t.id,j.client_id AS "taskId",t.kind,t.model,t.status,t.problem,t.project_id AS "projectId",
         t.created_at AS "createdAt",j.suspended,
-        coalesce((SELECT json_agg(json_build_object('id',a.id,'mime',a.mime,'ordinal',o.ordinal) ORDER BY o.ordinal)
+        coalesce((SELECT json_agg(json_build_object('id',a.id,'mime',a.mime,'ordinal',o.ordinal,'review',
+            (SELECT r.state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1)) ORDER BY o.ordinal)
             FROM canvas.task_outputs o JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
             WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
         FROM canvas.generation_tasks t JOIN canvas.media_jobs j ON j.task_id=t.id

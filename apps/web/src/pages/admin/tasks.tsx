@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary } from "@infinite-canvas/shared/wayvia";
+import { reviewStates, taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const types = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
@@ -168,18 +168,53 @@ function TaskDetail({ id }: { id: string }) {
                 {cancel && <Button disabled={pending} variant="destructive" name="action" value="cancel">确认取消任务</Button>}
                 {error && <p role="alert" className="text-destructive">{error}</p>}
             </form>}
-            <h2 className="text-lg font-semibold">生成结果 · {data.outputs.length}</h2>
+            <h2 className="text-lg font-semibold">生成结果 · {data.outputs.length}{data.requested && ` / ${Math.max(data.requested,data.received ?? 0,data.outputs.length)}`}</h2>
             {data.status === "interrupted" && <p className="mt-2 text-sm text-muted-foreground">生成已中断，以下内容可能不完整。</p>}
-            {data.outputs.length ? data.outputs.map(output => <Output key={output.id} taskId={id} output={output} />)
-                : <p className="mt-3 text-muted-foreground">当前没有可预览的输出。</p>}
+            <Results data={data} />
         </>}
     </main>;
+}
+
+function Results({ data }: { data:GenerationDetail }) {
+    const items = [];
+    let cursor = 0;
+    function gap(end:number) {
+        if (cursor>=end) return;
+        const state = data.status==="unknown" ? "上游结果待核实"
+            : data.received!==null && cursor>=data.received ? "上游未返回此项"
+            : ["archive_failed","partial"].includes(data.status) ? "归档未完成"
+            : ["cancelled","failed","interrupted","completed"].includes(data.status) ? "无可预览结果" : states[data.status];
+        items.push(<p key={`gap-${cursor}`} className="mt-4 border-t py-4 text-sm text-muted-foreground">
+            结果 {cursor+1}{end>cursor+1 && ` 至 ${end}`} · {state}
+        </p>);
+        cursor = end;
+    }
+    // 只遍历真实结果，未返回的位置按连续区间展示。
+    for (const output of data.outputs) {
+        gap(output.ordinal);
+        items.push(<Output key={output.id} taskId={data.id} output={output} />);
+        cursor = output.ordinal+1;
+    }
+    if (data.received!==null) gap(data.received);
+    gap(data.requested ?? 1);
+    return items;
 }
 
 function Output({ taskId, output }: { taskId: string; output: GenerationOutput }) {
     const [content, setContent] = useState<{ text?: string; url?: string }>();
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
+    async function review(event:FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        setPending(true);
+        try {
+            await canvasApi(`/admin/tasks/${taskId}/outputs/${output.id}/review`,{
+                ...Object.fromEntries(fields),version:output.review?.version ?? 0,
+            });
+            location.reload();
+        } catch (reason) { setError(errorMessage(reason)); setPending(false); }
+    }
     async function preview() {
         setPending(true);
         setError("");
@@ -193,6 +228,23 @@ function Output({ taskId, output }: { taskId: string; output: GenerationOutput }
             <h3>结果 {output.ordinal + 1} · {output.mime ?? "文本"} {output.bytes && `· ${Number(output.bytes).toLocaleString()} 字节`}</h3>
             <Button variant="outline" className="h-11" disabled={pending} onClick={() => void preview()}><Eye />{pending ? "正在授权…" : content ? "重新获取" : "查看结果"}</Button>
         </div>
+        <details className="mt-3 text-sm">
+            <summary className="cursor-pointer py-2">{output.review ? `${reviewStates[output.review.state]} · ${output.review.actor} · ${date(output.review.at)}` : "复核此项结果"}</summary>
+            {output.review && <p className="break-words">{output.review.reason}</p>}
+            <p className="my-3 leading-6 text-muted-foreground">{output.mime
+                ? "限制后用户无法新获取此原件的预览、导出或参考图授权。已有短期链接仍可使用至到期。选择已核实可解除限制。"
+                : "复核只记录处理结论，已写入画布或对话的文本保留。"}</p>
+            <form className="flex flex-wrap items-center gap-3" onSubmit={review}>
+                <select name="state" className="h-10 rounded-md border bg-background px-3" defaultValue={output.review?.state ?? "pending"} aria-label="复核结论">
+                    {output.review?.state!=="restricted" && <option value="pending">待复核</option>}
+                    <option value="verified">已核实</option>
+                    {output.mime && <option value="restricted">限制展示</option>}
+                </select>
+                <Input className="min-w-40 flex-1" name="reason" required aria-label="复核原因" placeholder="复核原因，仅管理员可见" />
+                <Input className="w-auto" name="password" type="password" autoComplete="current-password" required aria-label="管理员密码" placeholder="管理员密码" />
+                <Button disabled={pending}>确认复核</Button>
+            </form>
+        </details>
         {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
         {content?.text !== undefined && <pre className="mt-4 whitespace-pre-wrap break-words font-sans leading-7">{content.text}</pre>}
         {content?.url && <div className="mt-4">

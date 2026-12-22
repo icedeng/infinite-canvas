@@ -177,6 +177,15 @@ CREATE TABLE IF NOT EXISTS canvas.task_outputs (
     CHECK ((body IS NULL) <> (asset_id IS NULL))
 );
 ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS output_id uuid;
+CREATE TABLE IF NOT EXISTS canvas.output_reviews (
+    output_id uuid NOT NULL REFERENCES canvas.task_outputs,
+    version integer NOT NULL,
+    state text NOT NULL CHECK (state IN ('pending','verified','restricted')),
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(output_id,version)
+);
 CREATE TABLE IF NOT EXISTS canvas.chat_threads (
     user_id uuid NOT NULL,
     project_id text NOT NULL,
@@ -236,6 +245,16 @@ END $$;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS sha256 text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS original_mime text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS reserved_until timestamptz;
+CREATE OR REPLACE VIEW canvas.visible_assets AS
+    SELECT a.* FROM canvas.assets a
+    WHERE NOT EXISTS (
+        SELECT 1 FROM canvas.task_outputs o
+        JOIN canvas.assets original ON original.id=o.asset_id AND original.user_id=o.user_id
+        WHERE o.user_id=a.user_id AND (o.asset_id=a.id OR
+            (a.collection='previews' AND original.storage_key=a.storage_key)) AND (
+            SELECT state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1
+        )='restricted'
+    );
 CREATE TABLE IF NOT EXISTS canvas.quota_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,
