@@ -1,0 +1,83 @@
+import { verify } from "@node-rs/argon2";
+import { Router } from "express";
+import type { PoolClient } from "pg";
+import { z } from "zod";
+import { accountName, userAction, type AccountLink, type ManagedUser } from "@infinite-canvas/shared/wayvia";
+import { config } from "./config.js";
+import { audit, db, transaction } from "./db.js";
+import { admin, ApiError, digest, token } from "./session.js";
+
+export const users = Router();
+users.get("/", async (req, res) => {
+    await admin(req);
+    const { rows } = await db.query<ManagedUser>(`SELECT u.id, u.username, u.admin, u.status, u.last_login AS "lastLogin",
+        (SELECT count(*)::int FROM canvas.sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS sessions,
+        i.expires_at AS "linkExpires"
+        FROM canvas.users u LEFT JOIN canvas.invitations i ON i.user_id = u.id AND i.revoked_at IS NULL AND i.used_at IS NULL
+        ORDER BY u.created_at DESC`);
+    res.json(rows);
+});
+
+async function revoke(client: PoolClient, id: string) {
+    await client.query(`UPDATE canvas.invitations SET revoked_at = now()
+        WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL`, [id]);
+}
+
+async function issue(client: PoolClient, id: string, purpose: "invite" | "reset"): Promise<AccountLink> {
+    const value = token();
+    const lifetime = purpose === "invite" ? config.CANVAS_INVITE_SECONDS : config.CANVAS_RESET_SECONDS;
+    await revoke(client, id);
+    const { rows } = await client.query(`INSERT INTO canvas.invitations (digest, user_id, purpose, expires_at)
+        VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING expires_at`, [digest(value), id, purpose, lifetime]);
+    return { url: `${config.CANVAS_ORIGIN}/activate#${value}`, expires: rows[0].expires_at.toISOString() };
+}
+
+users.post("/", async (req, res) => {
+    const result = await transaction(async client => {
+        const actor = await admin(req, client);
+        const { username } = z.object({ username: accountName }).strict().parse(req.body);
+        const { rows } = await client.query(`INSERT INTO canvas.users (username, status) VALUES ($1, 'pending')
+            ON CONFLICT DO NOTHING RETURNING id`, [username]);
+        if (!rows.length) throw new ApiError(409, "该账号已存在，请从列表中重新邀请");
+        const link = await issue(client, rows[0].id, "invite");
+        await audit(client, actor.id, "create", rows[0].id, res.locals.requestId);
+        return link;
+    });
+    res.status(201).json(result);
+});
+
+users.post("/:id/actions", async (req, res) => {
+    const user = await admin(req);
+    const id = z.string().uuid().parse(req.params.id);
+    const { action, password } = z.object({ action: userAction, password: z.string().min(1) }).strict().parse(req.body);
+    if (id === user.id) throw new ApiError(409, "请由另一名管理员处理当前登录账号");
+    const { rows: [credentials] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
+    if (!await verify(credentials.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
+    const result = await transaction(async client => {
+        // 管理员互相撤权时串行校验，始终保留有效的操作人。
+        await client.query("LOCK TABLE canvas.users IN SHARE ROW EXCLUSIVE MODE");
+        const actor = await admin(req, client);
+        if (actor.id !== user.id) throw new ApiError(401, "请重新登录");
+        const { rows: [target] } = await client.query("SELECT status, admin FROM canvas.users WHERE id = $1 FOR UPDATE", [id]);
+        if (!target) throw new ApiError(404, "账号不存在");
+        const allowed = target.status === "pending" ? ["invite", "revoke"] : target.status === "disabled" ? ["enable"]
+            : ["reset", "revoke", "logout", "disable", target.admin ? "demote" : "promote"];
+        if (!allowed.includes(action)) throw new ApiError(409, "账号状态已变化，请刷新列表");
+        let link: AccountLink | undefined;
+        if (action === "invite" || action === "reset") {
+            link = await issue(client, id, action);
+        } else {
+            if (action !== "logout") await revoke(client, id);
+            if (action === "enable" || action === "disable") {
+                await client.query("UPDATE canvas.users SET status = $2 WHERE id = $1", [id, action === "enable" ? "active" : "disabled"]);
+            } else if (action === "promote" || action === "demote") {
+                await client.query("UPDATE canvas.users SET admin = $2 WHERE id = $1", [id, action === "promote"]);
+            }
+            if (action !== "revoke") await client.query("DELETE FROM canvas.sessions WHERE user_id = $1", [id]);
+        }
+        await audit(client, actor.id, action, id, res.locals.requestId);
+        return link;
+    });
+    if (result) res.json(result);
+    else res.sendStatus(204);
+});

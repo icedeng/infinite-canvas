@@ -1,0 +1,37 @@
+import { randomUUID } from "node:crypto";
+import express, { type ErrorRequestHandler } from "express";
+import { ZodError } from "zod";
+import { auth } from "./auth.js";
+import { config } from "./config.js";
+import { db } from "./db.js";
+import { ApiError } from "./session.js";
+import { users } from "./users.js";
+
+const app = express();
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+    res.locals.requestId = randomUUID();
+    res.set({ "Cache-Control": "private, no-store", "X-Request-Id": res.locals.requestId });
+    if (!["HEAD", "GET"].includes(req.method) && (req.get("origin") !== config.CANVAS_ORIGIN || !req.is("application/json"))) {
+        throw new ApiError(403, "请求来源或格式无效");
+    }
+    next();
+});
+app.use(express.json());
+app.use("/api/canvas/auth", auth);
+app.use("/api/canvas/admin/users", users);
+app.use((_req, res) => res.status(404).json({ error: "接口不存在" }));
+const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof ApiError) res.status(error.status).json({ error: error.message });
+    else if (error instanceof ZodError || error.type === "entity.parse.failed") res.status(400).json({ error: "请检查账号、密码及提交内容" });
+    else {
+        console.error("画布服务请求失败", res.locals.requestId, error.code ?? error.name);
+        res.status(500).json({ error: "服务暂不可用，请稍后重试", requestId: res.locals.requestId });
+    }
+};
+app.use(handleError);
+
+await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations LIMIT 0");
+await db.query("SELECT 'canvas.audit_logs'::regclass");
+const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`));
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close(() => void db.end()));

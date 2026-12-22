@@ -1,0 +1,27 @@
+{
+  "name": "@infinite-canvas/canvas-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "init-db": "tsx src/init-db.ts",
+    "init-admin": "tsx src/init-admin.ts",
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts"
+  },
+  "dependencies": {
+    "@infinite-canvas/shared": "workspace:*",
+    "@node-rs/argon2": "^2.0.2",
+    "cookie": "^1.1.1",
+    "express": "^5.1.0",
+    "pg": "^8.16.3",
+    "tsx": "^4.19.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.5",
+    "typescript": "^5.8.0"
+  }
+}
