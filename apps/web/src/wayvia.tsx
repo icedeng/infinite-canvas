@@ -1,0 +1,63 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { LogOut, Moon, Sun } from "lucide-react";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import type { WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import "@infinite-canvas/workbench/styles/app.css";
+import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
+import { AccountForm } from "@/pages/auth";
+import { UsersPage } from "@/pages/admin/users";
+
+const activation = location.pathname === "/activate";
+const linkToken = activation ? location.hash.slice(1) : "";
+if (activation) history.replaceState(null, "", "/activate");
+document.title = "Wayvia · 无限画布";
+
+function Wayvia() {
+    const [account, setAccount] = useState<WayviaAccount | null>();
+    const [error, setError] = useState("");
+    const [exiting, setExiting] = useState(false);
+    const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
+    useEffect(() => {
+        if (activation) return;
+        void canvasApi<WayviaAccount>("/auth/me").then(setAccount).catch(reason => {
+            if (reason instanceof CanvasApiError && reason.status === 401) setAccount(null);
+            else setError(errorMessage(reason));
+        });
+    }, []);
+
+    function changeTheme() {
+        const root = document.documentElement;
+        root.classList.toggle("dark", !dark);
+        root.style.colorScheme = dark ? "light" : "dark";
+        setDark(!dark);
+    }
+
+    async function exit() {
+        setExiting(true);
+        try {
+            await canvasApi("/auth/logout", {});
+            location.replace("/");
+        } catch (reason) { setError(errorMessage(reason)); setExiting(false); }
+    }
+
+    return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
+        <header className="flex min-h-16 items-center gap-3 border-b px-5 sm:px-10">
+            <img src="/logo.svg" alt="" className="size-7 shrink-0 dark:invert" />
+            <span className="text-lg font-semibold tracking-tight">Wayvia</span>
+            <span className="hidden text-sm text-muted-foreground sm:block">{account?.admin ? "系统管理" : "无限画布"}</span>
+            <div className="ml-auto flex min-w-0 items-center gap-1">
+                <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
+                {account && <><span className="mx-2 truncate">{account.username}</span><Button variant="ghost" disabled={exiting} onClick={exit}><LogOut />退出</Button></>}
+            </div>
+        </header>
+        {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
+        {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
+            : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
+            : account.admin ? <UsersPage account={account} />
+            : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">{location.pathname.startsWith("/admin") ? "需要管理员权限" : "已登录 Wayvia"}</h1>
+                <p className="mt-3 text-muted-foreground">云端画布尚未开放。当前账号已可使用，无需再次激活。</p></main>)}
+    </div>;
+}
+
+createRoot(document.getElementById("root")!).render(<Wayvia />);

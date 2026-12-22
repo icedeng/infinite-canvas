@@ -1,0 +1,144 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, ChevronRight, Copy, RefreshCw, Search, ShieldCheck, UserPlus } from "lucide-react";
+import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
+import type { AccountLink, ManagedUser, UserAction, WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
+
+const labels = { pending: "待激活", active: "已启用", disabled: "已禁用" };
+const actions: Record<UserAction, [string, string]> = {
+    invite: ["重新邀请", "旧邀请链接将立即失效。请将新链接单独交给受邀人。"],
+    reset: ["重置密码", "将生成一次性链接。用户设置新密码后，原有会话全部失效。"],
+    revoke: ["撤销链接", "此次邀请或重置链接将立即失效。"],
+    disable: ["禁用账号", "用户将立即退出所有设备。已有数据会保留。"],
+    enable: ["恢复账号", "用户可以重新登录，原有会话不会恢复。"],
+    logout: ["全端下线", "所有会话立即失效，用户需要重新登录。"],
+    promote: ["授予管理员权限", "该用户将能管理全站账号、查看所有生成任务和结果。原有会话和链接将失效。"],
+    demote: ["撤销管理员权限", "该用户将恢复为普通用户，原有会话和链接立即失效。"],
+};
+const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
+const endpoint = "/admin/users";
+
+function available(user: ManagedUser) {
+    const options: UserAction[] = [];
+    if (user.status === "disabled") return ["enable"] as UserAction[];
+    if (user.status === "pending") options.push("invite");
+    else {
+        options.push("reset", user.admin ? "demote" : "promote", "disable");
+        if (user.sessions) options.push("logout");
+    }
+    if (user.linkExpires && Date.parse(user.linkExpires) > Date.now()) options.push("revoke");
+    return options;
+}
+
+export function UsersPage({ account }: { account: WayviaAccount }) {
+    const [users, setUsers] = useState<ManagedUser[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [failure, setFailure] = useState("");
+    const [search, setSearch] = useState("");
+    const [status, setStatus] = useState<ManagedUser["status"] | "all">("all");
+    const [selected, setSelected] = useState<ManagedUser | "create">();
+    const [notice, setNotice] = useState("");
+    const visible = users.filter(user => (status === "all" || user.status === status) && user.username.toLowerCase().includes(search.trim().toLowerCase()));
+
+    async function refresh() {
+        setLoading(true);
+        setFailure("");
+        try { setUsers(await canvasApi<ManagedUser[]>(endpoint)); }
+        catch (reason) {
+            setUsers([]);
+            if (reason instanceof CanvasApiError && [401, 403].includes(reason.status)) location.replace("/");
+            else setFailure(errorMessage(reason));
+        } finally { setLoading(false); }
+    }
+    useEffect(() => { void refresh(); }, []);
+
+    return <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12">
+        <div className="flex items-center justify-between gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">用户与邀请</h1>
+            <Button className="h-11" onClick={() => setSelected("create")}><UserPlus />邀请用户</Button>
+        </div>
+        <div className="mt-7 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-36 flex-1 sm:max-w-xs">
+                <Search aria-hidden className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+                <Input type="search" placeholder="搜索账号" aria-label="搜索账号" value={search} onChange={event => { setSearch(event.target.value); setNotice(""); }} className="h-11 pl-9" />
+            </div>
+            <select aria-label="账号状态" className="h-11 rounded-md border border-input bg-background px-2" value={status} onChange={event => { setStatus(event.target.value as typeof status); setNotice(""); }}>
+                <option value="all">全部状态</option>
+                {Object.entries(labels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+            </select>
+            <Button variant="ghost" className="size-11 sm:ml-auto" aria-label="刷新用户列表" onClick={() => void refresh()} disabled={loading}><RefreshCw className={loading ? "animate-spin motion-reduce:animate-none" : ""} /></Button>
+        </div>
+        <div role="status" className="my-4 text-sm text-muted-foreground">{loading ? "正在加载账号…" : failure || notice || `共 ${visible.length} 个账号`}</div>
+        {!failure && <table className="w-full table-fixed border-collapse text-left text-sm tabular-nums" aria-label="用户账号" aria-busy={loading}>
+            <thead className="border-y bg-muted/40 text-muted-foreground"><tr>
+                <th className="py-3 pl-3 font-medium">账号</th><th className="w-20 font-medium sm:w-28">状态</th>
+                <th className="hidden w-24 font-medium md:table-cell">有效会话</th><th className="hidden w-52 font-medium sm:table-cell">最近登录</th><th className="w-20 pr-3 text-right font-medium">操作</th>
+            </tr></thead>
+            <tbody>{visible.map(user => <tr key={user.id} className="border-b hover:bg-muted/30">
+                <td className="py-4 pl-3 pr-2"><div className="truncate font-medium" title={user.username}>{user.username}</div>
+                    <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{user.admin && <ShieldCheck className="size-3.5" />}{user.admin ? "管理员" : "普通用户"}</div>
+                </td>
+                <td>{labels[user.status]}</td><td className="hidden md:table-cell">{user.sessions}</td>
+                <td className="hidden sm:table-cell">{user.lastLogin ? date(user.lastLogin) : "尚未登录"}</td>
+                <td className="text-right">{user.id === account.id ? <span className="pr-3 text-muted-foreground">本人</span> : <Button aria-label={`管理 ${user.username}`} variant="ghost" className="h-11 gap-1" onClick={() => setSelected(user)}>管理<ChevronRight /></Button>}</td>
+            </tr>)}</tbody>
+        </table>}
+        {!failure && !loading && !visible.length && <p className="py-12 text-center text-muted-foreground">没有匹配的账号，请修改搜索条件。</p>}
+        {selected && <UserDialog selected={selected} close={() => setSelected(undefined)} changed={message => {
+            setNotice(message);
+            void refresh();
+        }} />}
+    </main>;
+}
+
+function UserDialog({ selected, close, changed }: { selected: ManagedUser | "create"; close: () => void; changed: (message: string) => void }) {
+    const user = selected === "create" ? undefined : selected;
+    const [action, setAction] = useState<UserAction>();
+    const [pending, setPending] = useState(false);
+    const [link, setLink] = useState<AccountLink>();
+    const [error, setError] = useState("");
+    const [copied, setCopied] = useState(false);
+    const title = action ? actions[action][0] : user ? "管理账号" : "邀请用户";
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (pending) return;
+        const form = new FormData(event.currentTarget);
+        setPending(true);
+        setError("");
+        try {
+            const result = user ? await canvasApi<AccountLink | undefined>(`${endpoint}/${user.id}/actions`, { action, password: form.get("password") })
+                : await canvasApi<AccountLink>(endpoint, { username: form.get("username") });
+            if (result) setLink(result);
+            else close();
+            changed(`${user?.username ?? form.get("username")} · ${title}已完成`);
+        } catch (reason) { setError(errorMessage(reason)); }
+        finally { setPending(false); }
+    }
+
+    return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto" onPointerDownOutside={event => { if (link) event.preventDefault(); }}>
+            <DialogHeader>
+                <DialogTitle>{link ? "一次性链接已生成" : title}</DialogTitle>
+                <DialogDescription className="break-all">{link ? `请在 ${date(link.expires)} 前单独交给本人。关闭后无法再次查看。` : user ? user.username : "填写受邀人的登录名，将生成一次性激活链接。"}</DialogDescription>
+            </DialogHeader>
+            {link ? <>
+                <Input readOnly aria-label="一次性链接" value={link.url} onFocus={event => event.target.select()} />
+                <Button className="h-11" onClick={async () => {
+                    try { await navigator.clipboard.writeText(link.url); setCopied(true); setError(""); }
+                    catch { setError("复制失败，请选中链接手动复制"); }
+                }}>{copied ? <Check /> : <Copy />}{copied ? "已复制" : "复制链接"}</Button>
+            </> : user && !action ? <>
+                <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
+                <div className="divide-y">{available(user).map(id => <Button key={id} variant="ghost" className="h-12 w-full justify-between rounded-none" onClick={() => setAction(id)}>{actions[id][0]}<ChevronRight /></Button>)}</div>
+            </> : <form className="grid gap-4" onSubmit={submit}>
+                {action ? <><p>{actions[action][1]}</p><label className="grid gap-2">验证管理员密码<Input name="password" type="password" autoComplete="current-password" className="h-11" required /></label></>
+                    : <label className="grid gap-2">登录名<Input name="username" autoComplete="off" placeholder="可使用中文、字母、数字及 _.@-" className="h-11" required /></label>}
+                <Button className="h-11" type="submit" disabled={pending}>{pending ? "正在处理…" : action ? `确认${title}` : "生成邀请链接"}</Button>
+            </form>}
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+        </DialogContent>
+    </Dialog>;
+}

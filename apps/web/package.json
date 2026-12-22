@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
+    "dev:wayvia": "vite --mode wayvia --host 127.0.0.1 --port 3000 --strictPort",
+    "build:wayvia": "vite build --mode wayvia --outDir dist/wayvia",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "start": "vite preview --host 0.0.0.0 --port 3000",
