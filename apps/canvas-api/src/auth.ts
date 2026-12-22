@@ -37,6 +37,7 @@ auth.post("/login", async (req, res) => {
 });
 
 auth.post("/logout", async (req, res) => {
+    if (req.get("X-Canvas-Account")) await account(req);
     await db.query("DELETE FROM canvas.sessions WHERE digest = $1", [sessionId(req)]);
     setSession(res);
     res.sendStatus(204);

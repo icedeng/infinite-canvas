@@ -340,7 +340,10 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
             const keep = (id: string) => protectedIds.has(id) || stale(id, read) || pendingLocal(id);
             loading = (async () => {
                 const documents: CanvasDocument[] = [];
-                await projects.iterate<CanvasDocument, void>((document) => { documents.push(document); });
+                if (projects.initialProjectId) {
+                    const document = await projects.getItem<CanvasDocument>(projects.initialProjectId);
+                    if (document) documents.push(document);
+                } else await projects.iterate<CanvasDocument, void>((document) => { documents.push(document); });
                 const restored = await Promise.allSettled(documents.map(restore));
                 const markers = await readDeletions();
                 const state = get();

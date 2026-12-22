@@ -28,7 +28,7 @@ export function AccountForm({ activation, token }: { activation: boolean; token:
                 setActivated(user.username);
             } else {
                 const account = await canvasApi<WayviaAccount>("/auth/login", { username: input.get("username"), password });
-                location.replace(account.admin ? "/admin/users" : "/");
+                location.replace(/^\/canvas\/[a-zA-Z0-9_-]+$/.test(location.pathname) ? location.pathname : account.admin ? "/admin/users" : "/canvas");
             }
         } catch (reason) { setError(errorMessage(reason)); }
         finally { setPending(false); }

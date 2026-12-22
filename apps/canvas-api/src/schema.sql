@@ -66,3 +66,43 @@ CREATE TABLE IF NOT EXISTS canvas.assets (
 CREATE INDEX IF NOT EXISTS asset_profile ON canvas.assets(profile_id);
 ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS resource_id uuid;
 ALTER TABLE canvas.storage_profiles ADD COLUMN IF NOT EXISTS key_hint text;
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS collection text CHECK (collection IN ('images','media','previews'));
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS storage_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS ready_asset_key ON canvas.assets(user_id, collection, storage_key)
+    WHERE object_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS canvas.projects (
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    project_id text NOT NULL,
+    title text NOT NULL,
+    document jsonb NOT NULL,
+    revision bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz,
+    PRIMARY KEY (user_id, project_id),
+    CHECK (document->>'id' = project_id)
+);
+CREATE INDEX IF NOT EXISTS recent_projects ON canvas.projects(user_id, updated_at DESC, project_id DESC)
+    WHERE deleted_at IS NULL;
+CREATE TABLE IF NOT EXISTS canvas.project_assets (
+    user_id uuid NOT NULL,
+    project_id text NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id, project_id, asset_id),
+    FOREIGN KEY (user_id, project_id) REFERENCES canvas.projects(user_id, project_id),
+    FOREIGN KEY (user_id, asset_id) REFERENCES canvas.assets(user_id, id)
+);
+CREATE INDEX IF NOT EXISTS projects_by_asset ON canvas.project_assets(user_id, asset_id);
+
+CREATE TABLE IF NOT EXISTS canvas.libraries (
+    user_id uuid PRIMARY KEY REFERENCES canvas.users,
+    document jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS canvas.library_assets (
+    user_id uuid NOT NULL REFERENCES canvas.libraries,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id, asset_id),
+    FOREIGN KEY (user_id, asset_id) REFERENCES canvas.assets(user_id, id)
+);

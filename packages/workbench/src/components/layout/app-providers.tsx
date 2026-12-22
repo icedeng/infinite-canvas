@@ -9,6 +9,7 @@ import "dayjs/locale/zh-cn";
 import { ClientRootInit } from "@workbench/components/layout/client-root-init";
 import { Toaster } from "@workbench/components/ui/sonner";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { storage } from "@workbench/services/storage/runtime";
 
 dayjs.locale("zh-cn");
 
@@ -43,7 +44,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <MotionConfig reducedMotion="user">
             <QueryClientProvider client={queryClient}>
                 <TooltipProvider>
-                    <ClientRootInit>{children}</ClientRootInit>
+                    {storage.kind === "cloud" ? children : <ClientRootInit>{children}</ClientRootInit>}
                     <Toaster />
                 </TooltipProvider>
             </QueryClientProvider>

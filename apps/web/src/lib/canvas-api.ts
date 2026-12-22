@@ -2,10 +2,18 @@ export class CanvasApiError extends Error {
     constructor(readonly status: number, message: string) { super(message); }
 }
 
+let accountId: string | undefined;
+export function bindAccount(id: string) {
+    accountId = id;
+}
+
 export async function canvasApi<T>(path: string, body?: object): Promise<T> {
     const response = await fetch(`/api/canvas${path}`, {
         method: body ? "POST" : "GET",
-        headers: body ? { "Content-Type": "application/json" } : undefined,
+        headers: {
+            ...(body && { "Content-Type": "application/json" }),
+            ...(accountId && { "X-Canvas-Account": accountId }),
+        },
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
     });

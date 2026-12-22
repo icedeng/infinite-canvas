@@ -4,11 +4,15 @@ import { LogOut, Moon, Sun } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
-import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
+import { bindAccount, CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 import { AccountForm } from "@/pages/auth";
 import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
+import { ProjectsPage } from "@/pages/projects";
+import type { CloudEditor } from "@/pages/projects/editor";
 
+const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
+const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const storagePage = location.pathname === "/admin/storage";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
@@ -20,12 +24,29 @@ function Wayvia() {
     const [error, setError] = useState("");
     const [exiting, setExiting] = useState(false);
     const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
+    const [Editor, setEditor] = useState<typeof CloudEditor>();
+    const [storageError, setStorageError] = useState("");
     useEffect(() => {
         if (activation) return;
-        void canvasApi<WayviaAccount>("/auth/me").then(setAccount).catch(reason => {
+        void canvasApi<WayviaAccount>("/auth/me").then(async user => {
+            bindAccount(user.id);
+            if (projectId) {
+                const { startCloud } = await import("@infinite-canvas/workbench/startup/cloud");
+                const { cloudStorage } = await import("@/lib/cloud-storage");
+                startCloud(cloudStorage(user.id, projectId, setStorageError));
+                const { CloudEditor } = await import("@/pages/projects/editor");
+                setEditor(() => CloudEditor);
+            }
+            setAccount(user);
+        }).catch(reason => {
             if (reason instanceof CanvasApiError && reason.status === 401) setAccount(null);
             else setError(errorMessage(reason));
         });
+    }, []);
+    useEffect(() => {
+        const recover = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
+        window.addEventListener("pageshow", recover);
+        return () => window.removeEventListener("pageshow", recover);
     }, []);
 
     function changeTheme() {
@@ -43,12 +64,14 @@ function Wayvia() {
         } catch (reason) { setError(errorMessage(reason)); setExiting(false); }
     }
 
+    if (Editor && projectId) return <Editor projectId={projectId} error={storageError} />;
     return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
         <header className="flex min-h-16 items-center gap-3 border-b px-5 sm:px-10">
             <img src="/logo.svg" alt="" className="size-7 shrink-0 dark:invert" />
             <span className="text-lg font-semibold tracking-tight">Wayvia</span>
-            <span className="hidden text-sm text-muted-foreground sm:block">{account?.admin ? "系统管理" : "无限画布"}</span>
+            <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
             <div className="ml-auto flex min-w-0 items-center gap-1">
+                {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/users"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
                 <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
                 {account && <><span className="mx-2 truncate">{account.username}</span><Button variant="ghost" disabled={exiting} onClick={exit}><LogOut />退出</Button></>}
             </div>
@@ -56,6 +79,7 @@ function Wayvia() {
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
+            : !adminPage ? <ProjectsPage />
             : account.admin ? <>
                 <nav aria-label="系统管理" className="flex gap-2 border-b px-5 sm:px-10">
                     <Button asChild variant="ghost" className="h-12 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href="/admin/users" aria-current={!storagePage ? "page" : undefined}>用户与邀请</a></Button>
@@ -63,8 +87,8 @@ function Wayvia() {
                 </nav>
                 {storagePage ? <StoragePage /> : <UsersPage account={account} />}
             </>
-            : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">{location.pathname.startsWith("/admin") ? "需要管理员权限" : "已登录 Wayvia"}</h1>
-                <p className="mt-3 text-muted-foreground">云端画布尚未开放。当前账号已可使用，无需再次激活。</p></main>)}
+            : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">需要管理员权限</h1>
+                <a className="mt-3 inline-block underline" href="/canvas">返回我的画布</a></main>)}
     </div>;
 }
 

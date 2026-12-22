@@ -6,6 +6,8 @@ import { config } from "./config.js";
 import { db } from "./db.js";
 import { ApiError } from "./session.js";
 import { users } from "./users.js";
+import { projects } from "./projects.js";
+import { library } from "./library.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -17,6 +19,8 @@ app.use((req, res, next) => {
     }
     next();
 });
+app.use("/api/canvas/projects", express.json({ limit: config.CANVAS_PROJECT_BYTES }), projects);
+app.use("/api/canvas/library", express.json({ limit: config.CANVAS_PROJECT_BYTES }), library);
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
 app.use("/api/canvas/admin/users", users);
@@ -39,7 +43,7 @@ const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 app.use(handleError);
 
-await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations LIMIT 0");
+await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT 'canvas.audit_logs'::regclass");
 const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`));
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close(() => void db.end()));

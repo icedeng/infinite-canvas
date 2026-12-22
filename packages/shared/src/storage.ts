@@ -37,6 +37,8 @@ export interface StorageAdapter {
         save(next: WebPluginVideoReceipt, previous?: VideoTaskIdentity, blob?: Blob): Promise<WebPluginVideoReceipt>;
     };
     readonly projects: StorageCollection & {
+        /** 云端列表独立分页，编辑器只加载当前项目。 */
+        initialProjectId?: string;
         deleteProject?(key: string, deletion: ProjectDeletion): Promise<StorageRecord<CanvasDocument>>;
     };
     readonly works: StorageCollection & {

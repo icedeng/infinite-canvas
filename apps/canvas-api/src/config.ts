@@ -10,4 +10,6 @@ export const config = z.object({
     CANVAS_INVITE_SECONDS: seconds,
     CANVAS_RESET_SECONDS: seconds,
     CANVAS_SESSION_SECONDS: seconds,
+    CANVAS_PROJECT_BYTES: z.coerce.number().int().positive().optional(),
+    CANVAS_PROJECT_CONFLICT: z.enum(["overwrite", "reject"]).optional(),
 }).parse(process.env);

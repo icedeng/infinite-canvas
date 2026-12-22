@@ -2,7 +2,7 @@ export type NetworkAdapter = {
     /**
      * 决定当前入口是否展示浏览器专用代理设置。
      */
-    kind: "browser" | "server";
+    kind: "browser" | "server" | "cloud";
     /**
      * 将外部地址映射到当前入口的请求路径，本地素材地址保持不变。
      */

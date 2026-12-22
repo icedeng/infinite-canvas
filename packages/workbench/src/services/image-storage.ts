@@ -45,7 +45,7 @@ export async function resolveImageInput(input: string | Blob, options?: ImageRea
     try {
         return { blob: await fetchImageBlob(input, options) };
     } catch (error) {
-        if (options?.signal?.aborted || isNamedError(error, IMAGE_RESPONSE_ERROR) || isNamedError(error, IMAGE_TIMEOUT_ERROR) || !/^https?:\/\//i.test(input)) throw error;
+        if (storage.kind === "cloud" || options?.signal?.aborted || isNamedError(error, IMAGE_RESPONSE_ERROR) || isNamedError(error, IMAGE_TIMEOUT_ERROR) || !/^https?:\/\//i.test(input)) throw error;
         const meta = await loadImageMeta(input, options, IMAGE_REMOTE_LOAD_TIMEOUT_MS);
         if (!meta) throw error;
         return { external: { url: input, width: meta.width, height: meta.height, bytes: 0, mimeType: "" } };

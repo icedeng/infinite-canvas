@@ -27,6 +27,8 @@ export async function account(req: Request, client?: PoolClient): Promise<Wayvia
         ${client ? 'FOR UPDATE OF u, s' : ''}`, [sessionId(req)]);
     const user = rows[0];
     if (!user) throw new ApiError(401, "请重新登录");
+    const expected = req.get("X-Canvas-Account");
+    if (expected !== undefined && expected !== user.id) throw new ApiError(401, "登录账号已切换，请使用原账号重新登录");
     return user;
 }
 

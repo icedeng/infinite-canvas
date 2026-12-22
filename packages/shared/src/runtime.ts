@@ -1,4 +1,4 @@
-export type StorageMode = "browser" | "server";
+export type StorageMode = "browser" | "server" | "cloud";
 
 export type RuntimeConfig = {
     /**
