@@ -180,6 +180,13 @@ export type ManagedUser = WayviaAccount & {
     linkExpires: string | null;
 };
 export type AccountLink = { url: string; expires: string };
+export type AccountBatchRow = {
+    username:string; skip:string | null; previous:string | null; link?:AccountLink;
+};
+export type AccountBatch = {
+    action:"invite" | "group"; groupId:string|null; group:string|null; version:number;
+    rows:AccountBatchRow[]; requestId?:string;
+};
 
 export type StorageProfile = {
     id: string;

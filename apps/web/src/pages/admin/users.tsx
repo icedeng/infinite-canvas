@@ -5,6 +5,7 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { duties, type AccountLink, type ManagedSession, type ManagedUser, type UserAction, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
+import { AccountBatchDialog } from "./users/account-batch";
 
 const labels = { pending: "待激活", active: "已启用", disabled: "已禁用" };
 const actions: Record<UserAction, [string, string]> = {
@@ -45,6 +46,7 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState<ManagedUser["status"] | "all">("all");
     const [selected, setSelected] = useState<ManagedUser | "create">();
+    const [batch,setBatch] = useState(false);
     const [notice, setNotice] = useState("");
     const visible = users.filter(user => (status === "all" || user.status === status) && user.username.toLowerCase().includes(search.trim().toLowerCase()));
 
@@ -61,8 +63,9 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
     useEffect(() => { void refresh(); }, []);
 
     return <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12">
-        <div className="flex items-center justify-between gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">用户与邀请</h1>
+        <div className="flex flex-wrap items-center gap-2">
+            <h1 className="mr-auto text-2xl font-semibold tracking-tight">用户与邀请</h1>
+            <Button variant="outline" className="h-11" onClick={() => setBatch(true)}>批量操作</Button>
             <Button className="h-11" onClick={() => setSelected("create")}><UserPlus />邀请用户</Button>
         </div>
         <div className="mt-7 flex flex-wrap items-center gap-2">
@@ -92,6 +95,7 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
             </tr>)}</tbody>
         </table>}
         {!failure && !loading && !visible.length && <p className="py-12 text-center text-muted-foreground">没有匹配的账号，请修改搜索条件。</p>}
+        {batch && <AccountBatchDialog close={() => setBatch(false)} changed={() => void refresh()} />}
         {selected && <UserDialog selected={selected} own={selected !== "create" && selected.id === account.id} close={() => setSelected(undefined)} changed={message => {
             setNotice(message);
             void refresh();
