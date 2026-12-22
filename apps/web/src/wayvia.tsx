@@ -23,9 +23,11 @@ import { MediaHistory } from "@/pages/projects/history";
 import { NoticesPage } from "@/pages/projects/notices";
 import type { CloudEditor } from "@/pages/projects/editor";
 import type { ChannelSettings } from "@/pages/projects/channels";
+import type { WorkEditor } from "@/pages/projects/work-editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
+const workPage = location.pathname==="/works";
 const sections = {
     overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "分组与配额",
     tasks: "任务与结果", channels: "个人渠道", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
@@ -44,13 +46,14 @@ function Wayvia() {
     const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
     const [Editor, setEditor] = useState<typeof CloudEditor>();
     const [Channels,setChannels] = useState<typeof ChannelSettings>();
+    const [Works,setWorks] = useState<typeof WorkEditor>();
     const [storageError, setStorageError] = useState("");
     const [pluginError,setPluginError] = useState("");
     const [site,setSite] = useState<SiteStatus>();
     useEffect(() => {
         let request: AbortController | undefined;
         function refresh(event?:Event) {
-            if (projectId && account && event?.type!=="notices") {
+            if ((projectId || workPage) && account && event?.type!=="notices") {
                 void import("@workbench/lib/plugins/manager").then(({ refreshPlugins }) => refreshPlugins())
                     .then(() => setPluginError(""),() => setPluginError("无法更新已审核插件清单，请检查网络"));
             }
@@ -76,16 +79,21 @@ function Wayvia() {
         if (activation) return;
         void canvasApi<WayviaAccount>("/auth/me").then(async user => {
             bindAccount(user.id);
-            if (projectId || location.pathname === "/channels") {
+            if (projectId || workPage || location.pathname === "/channels") {
                 const { startCloud } = await import("@infinite-canvas/workbench/startup/cloud");
                 const { cloudStorage } = await import("@/lib/cloud-storage");
                 const { cloudChannels, channelRevision } = await import("@/lib/cloud-channels");
                 const { createCloudModels } = await import("@infinite-canvas/workbench/services/api/models/cloud");
-                const plugins = projectId ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
+                const plugins = projectId || workPage ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
                 await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
-                if (projectId) {
+                if (plugins) {
                     const { refreshPlugins } = await import("@workbench/lib/plugins/manager");
                     await refreshPlugins().catch(() => setPluginError("无法读取插件清单，暂时仅使用内置功能"));
+                }
+                if (workPage) {
+                    const { WorkEditor } = await import("@/pages/projects/work-editor");
+                    setWorks(() => WorkEditor);
+                } else if (projectId) {
                     const { CloudEditor } = await import("@/pages/projects/editor");
                     setEditor(() => CloudEditor);
                 } else {
@@ -144,6 +152,7 @@ function Wayvia() {
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : Channels ? <Channels />
+            : Works ? <Works readOnly={site?.mode==="readonly"} error={pluginError} />
             : location.pathname === "/notices" ? <NoticesPage />
             : location.pathname === "/history" ? <MediaHistory />
             : location.pathname === "/usage" ? <UsagePage />

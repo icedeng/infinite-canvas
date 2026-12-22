@@ -6,6 +6,7 @@ import { canCompareWorkSync, nextRecordUpdatedAt, sameWorkOwner, workSyncChangeS
 import { account, ApiError } from "./session.js";
 import { db,transaction } from "./db.js";
 import { checkSite } from "./site.js";
+import { requirePlugin } from "./plugins.js";
 
 export const works = Router();
 
@@ -24,6 +25,11 @@ export async function pluginAttachments(client: PoolClient, user: string, domain
 
 works.get("/", async (req,res) => {
     const user = await account(req);
+    if (req.query.id!==undefined) {
+        const { id } = z.object({ id:z.string().min(1) }).strict().parse(req.query);
+        const { rows:[row] } = await db.query("SELECT record FROM canvas.works WHERE user_id=$1 AND work_id=$2",[user.id,id]);
+        return void res.json(row?.record ?? null);
+    }
     if (req.query.summary === "1") {
         const { rows } = await db.query(`SELECT work_id AS id,record->'work'->>'title' AS title,record->'work'->>'owner' AS owner,
             record->>'updatedAt' AS "updatedAt" FROM canvas.works WHERE user_id=$1 ORDER BY (record->>'updatedAt')::timestamptz DESC`,[user.id]);
@@ -34,8 +40,8 @@ works.get("/", async (req,res) => {
 });
 
 const write = z.union([
-    z.object({ create: z.boolean(),work: pluginStandaloneWorkSchema }).strict(),
-    workSyncChangeSchema,
+    z.object({ create: z.boolean(),work: pluginStandaloneWorkSchema,generation:z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+    workSyncChangeSchema.extend({ generation:z.string().regex(/^[0-9a-f]{64}$/).optional() }),
 ]);
 works.post("/",async (req,res) => {
     const data = write.parse(req.body);
@@ -53,14 +59,20 @@ works.post("/",async (req,res) => {
         const current = rows[0]?.record ?? null;
         if ("next" in data) {
             if ((data.expected && data.expected.id !== data.next.id) || !canCompareWorkSync(current,data.expected,data.next)) return false;
-        } else if (current) {
-            if (data.create) return sameWorkOwner(current.work,work) && current.work.title === work.title;
-            if (!sameWorkOwner(current.work,work)) throw new ApiError(409,"不能更换作品所属插件");
+            if (current) await requirePlugin(client,data.generation ?? "",work.owner,work.packageName);
+        } else {
+            await requirePlugin(client,data.generation,work.owner,work.packageName);
+            if (data.create && current) return sameWorkOwner(current.work,work) && current.work.title === work.title;
+            if (!data.create && !current) throw new ApiError(404,"独立作品不存在");
+            if (current && !sameWorkOwner(current.work,work)) throw new ApiError(409,"不能更换作品所属插件");
         }
         const record = "next" in data ? data.next : { id: work.workId,work,updatedAt: nextRecordUpdatedAt(current?.updatedAt) };
         const refs = await pluginAttachments(client,id,work.pluginDomains);
-        await client.query(`INSERT INTO canvas.works (user_id,work_id,record) VALUES ($1,$2,$3)
-            ON CONFLICT (user_id,work_id) DO UPDATE SET record=EXCLUDED.record`,[id,work.workId,record]);
+        const saved = await client.query(current
+            ? "UPDATE canvas.works SET record=$3 WHERE user_id=$1 AND work_id=$2"
+            : "INSERT INTO canvas.works (user_id,work_id,record) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+        [id,work.workId,record]);
+        if (!saved.rowCount) return false;
         await client.query("DELETE FROM canvas.work_assets WHERE user_id=$1 AND work_id=$2",[id,work.workId]);
         if (refs.length) await client.query("INSERT INTO canvas.work_assets (user_id,work_id,asset_id) SELECT $1,$2,unnest($3::uuid[])",[id,work.workId,refs]);
         return true;

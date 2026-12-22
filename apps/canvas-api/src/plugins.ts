@@ -64,6 +64,14 @@ async function policy(client?: PoolClient) {
     }
 }
 
+export async function requirePlugin(client:PoolClient,generation:string,owner:string,packageName?:string) {
+    const entry = records.get(generation);
+    if (!entry || entry.package.name!==packageName || entry.package.infiniteCanvas.id!==owner ||
+        !(await policy(client)).enabled.includes(generation)) {
+        throw new ApiError(403,"作品编辑器已停用或版本已变化，请重新打开作品");
+    }
+}
+
 export const pluginRoutes = Router();
 pluginRoutes.get("/admin/plugins",async (req,res) => {
     await admin(req);

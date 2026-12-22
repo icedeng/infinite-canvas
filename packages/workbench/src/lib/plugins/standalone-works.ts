@@ -9,10 +9,34 @@ import { createDomainData, queueDomainWrite, type TrackData } from "./project-da
 import { pluginRegistry } from "./registry";
 
 // 已接受但写入失败的作品仍持有它的附件。重试从这份文档继续合并各域。
-const pendingWorks = new Map<string, PluginStandaloneWork>();
+const pendingWorks = new Map<string, { work: PluginStandaloneWork; generation?: string }>();
+const failedCommits = new WeakSet<object>();
 const workWrites = new Map<string, Promise<unknown>>();
 const editors = new Map<string, number>();
 let workRevision = 0;
+
+export function hasUnsavedWork(id: string) {
+    return workWrites.has(id) || pendingWorks.has(id);
+}
+
+export function isWorkCommitFailure(reason: unknown) {
+    return reason instanceof Error && failedCommits.has(reason);
+}
+
+function pendingWork(id: string) {
+    const pending = pendingWorks.get(id);
+    if (pending && pending.generation !== storage.works.editorGeneration?.(pending.work.owner)) throw new PluginError("PLUGIN_CONFLICT");
+    return pending?.work;
+}
+
+export async function retryWorkSave(id: string, owner: string, packageName: string, signal: AbortSignal) {
+    return queueDomainWrite(workWrites, id, async () => {
+        signal.throwIfAborted();
+        const pending = pendingWork(id);
+        if (!pending || pending.owner !== owner || pending.packageName !== packageName) throw new PluginError("PLUGIN_CONFLICT");
+        await saveWork(pending);
+    });
+}
 
 export async function readWorkSyncRecords() {
     const revision = workRevision;
@@ -35,7 +59,7 @@ export function applySyncedWork(expected: WorkSyncRecord | null, next: WorkSyncR
 }
 
 async function ownedWork(owner: string, packageName: string, id: string) {
-    const work = pendingWorks.get(id) ?? await storage.works.getItem<PluginStandaloneWork>(id);
+    const work = pendingWork(id) ?? await storage.works.getItem<PluginStandaloneWork>(id);
     if (!work || work.owner !== owner || work.packageName !== packageName) throw new PluginError("PLUGIN_NOT_FOUND");
     return work;
 }
@@ -43,14 +67,21 @@ async function ownedWork(owner: string, packageName: string, id: string) {
 async function saveWork(work: PluginStandaloneWork, onDispatch?: () => void) {
     workRevision++;
     onDispatch?.();
-    pendingWorks.set(work.workId, work);
-    await storage.works.setItem(work.workId, work);
-    if (pendingWorks.get(work.workId) === work) pendingWorks.delete(work.workId);
+    pendingWorks.set(work.workId, { work, generation: storage.works.editorGeneration?.(work.owner) });
+    try {
+        await storage.works.setItem(work.workId, work);
+    } catch (error) {
+        if (error instanceof Error) failedCommits.add(error);
+        throw error;
+    }
+    if (pendingWorks.get(work.workId)?.work === work) pendingWorks.delete(work.workId);
 }
 
 export function createPluginWorks(owner: string, packageName: string, binding: ScopeBinding, assertEnabled: () => void, track: TrackData): PluginWorks {
+    const generation = storage.works.editorGeneration?.(owner);
     function directory() {
         assertEnabled();
+        if (storage.works.editorGeneration && (!generation || generation !== storage.works.editorGeneration(owner))) throw new PluginError("PLUGIN_CONFLICT");
         if (!pluginRegistry.query(projectData, binding).some((entry) => entry.pluginId === owner)) throw new PluginError("PLUGIN_INVALID");
     }
     async function readWork(id: string, signal: AbortSignal) {

@@ -42,6 +42,8 @@ export interface StorageAdapter {
         deleteProject?(key: string, deletion: ProjectDeletion): Promise<StorageRecord<CanvasDocument>>;
     };
     readonly works: StorageCollection & {
+        /** 云端编辑器绑定的审核版本，防止未提交的文档被其他版本接管。 */
+        editorGeneration?(owner: string): string | undefined;
         create(work: PluginStandaloneWork): Promise<boolean>;
         syncRecords(): Promise<WorkSyncRecord[]>;
         compareSync(expected: WorkSyncRecord | null, next: WorkSyncRecord): Promise<boolean>;

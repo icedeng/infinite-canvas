@@ -71,7 +71,9 @@ export const pluginMenuItemSchema = z.discriminatedUnion("type", [
 export const panels = point<PluginPanel>("panels", "project", z.object({ id, title, presentation: z.literal("workspace").optional(), Content: component }) as z.ZodType<PluginPanel>);
 export const settings = point<PluginSettings>("settings", "view", z.object({ id, title, Content: component }) as z.ZodType<PluginSettings>);
 export const canvasSideTabs = point<PluginCanvasSideTab>("canvas-side-tabs", "view", z.object({ title, icon: z.unknown().optional(), hidden: z.boolean().optional(), Content: component }).strict() as z.ZodType<PluginCanvasSideTab>);
-export const pages = point<PluginPage>("pages", "view", z.object({ id, title, icon: z.unknown().optional(), navigation: z.boolean().optional(), Content: component }) as z.ZodType<PluginPage>);
+export const pages = point<PluginPage>("pages", "view", z.object({
+    id, title, icon: z.unknown().optional(), navigation: z.boolean().optional(), workEditor: z.boolean().optional(), Content: component,
+}) as z.ZodType<PluginPage>);
 export const navigationItemSchema: z.ZodType<PluginNavigationItem> = z.object({ id, title, hidden: z.boolean().optional() }).strict();
 export const navigation = point<PluginNavigation>("navigation", "view", z.object({ transform: callback }).strict() as z.ZodType<PluginNavigation>);
 const applicationActionBase = { id, title, hidden: z.boolean().optional() };

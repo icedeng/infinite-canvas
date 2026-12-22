@@ -186,7 +186,7 @@ export default definePlugin({
 | `nodeResources`（`node-resources`） | `{ resolve(node, slotId?) => { kind, text?, url?, storageKey? } \| null }`，自定义节点作为上游时输出给下游的内容 |
 | `panels`（`panels`） | `{ id, title, Content }`，从画布底栏扩展菜单打开的面板，`Content` 接收 `{ ctx, canvas, onClose }` |
 | `canvasSideTabs`（`canvas-side-tabs`） | `{ title, icon?, hidden?, Content }`，画布左侧面板标签，`Content` 接收 `{ ctx, view }` |
-| `pages`（`pages`） | `{ id, title, icon?, navigation?, Content }`，独立页面；`navigation: true` 时进入主导航 |
+| `pages`（`pages`） | `{ id, title, icon?, navigation?, workEditor?, Content }`，`navigation: true` 时进入主导航，`workEditor: true` 时可编辑独立作品 |
 | `settings`（`settings`） | `{ id, title, Content }`，显示在「设置 → 插件 → 插件详情」，多个贡献即多个标签 |
 
 ### 列表改写
@@ -336,9 +336,14 @@ export const signMenu: PluginMenu = {
 | `ctx.files` | `read / write / remove`，插件私有文件（Blob） |
 | `ctx.images`、`ctx.media` | `images.store / preview / read`、`media.read`，按 `storageKey` 存取素材 |
 | `ctx.projectData` | 按画布项目保存的数据，需先贡献 `projectData` 声明数据域 |
+| `ctx.works` | 通过 `list`、`create`、`open`、`copy`、`import`、`export` 管理所属插件的独立作品 |
 | 节点 `metadata` | 节点自身的状态，随画布保存与撤销 |
 
 纯 Web 保存在浏览器，本地版保存在工作区。不要直接访问宿主内部 store、DOM 结构或 `localStorage`。
+
+在 Wayvia 的 `/works` 提供编辑器时，插件须声明 `projectData` 数据域，并给对应的 `pages` 贡献设置 `workEditor: true`。从独立作品入口打开时，`Content` 收到可选的 `work` 属性，包含 `workId`、`title` 和已绑定的 `data`。普通页面入口不传 `work`。
+
+使用 `await work.data.read("notes")` 读取已声明的域。无附件的保存示例为 `await work.data.save("notes", { body }, [], [])`。收到回执再清除编辑器草稿。校验或上传失败时保留输入，允许用户在编辑器内重新保存。编辑器关闭或插件停用后停止使用旧的 `data`。
 
 ## 事件
 

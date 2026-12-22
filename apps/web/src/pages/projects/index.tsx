@@ -93,6 +93,7 @@ export function ProjectsPage({ userId, readOnly }: { userId: string; readOnly: b
         <p className="mt-3 text-sm leading-6 text-muted-foreground">在<a href="/channels" className="underline underline-offset-4">个人渠道</a>中配置模型。保存后可在其他设备继续编辑，管理员可以查看生成任务和输出。</p>
         <a href="/history" className="mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">查看媒体生成记录<ArrowRight className="size-4" /></a>
         <a href="/usage" className="ml-5 mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">我的用量<ArrowRight className="size-4" /></a>
+        <a href="/works" className="ml-5 mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">独立作品编辑器<ArrowRight className="size-4" /></a>
         {notice && <p className="mt-4 text-sm text-muted-foreground" role="status">{notice}</p>}
         {!action && error && <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-destructive">{error}<Button variant="outline" onClick={() => void load()}>重新加载</Button></div>}
         <ul className="mt-7 divide-y border-t">
@@ -117,7 +118,7 @@ export function ProjectsPage({ userId, readOnly }: { userId: string; readOnly: b
             <h2 className="text-lg font-semibold">独立作品</h2>
             <p className="mt-2 text-sm text-muted-foreground">这里保留作品与附件，导入作品包不会安装或运行插件。</p>
             <ul className="mt-4 divide-y border-y">{works.map(work => <li key={work.id} className="flex items-center justify-between gap-3 py-4">
-                <div className="min-w-0"><p className="truncate font-medium">{work.title}</p><p className="truncate text-sm text-muted-foreground">{work.owner} · {new Date(work.updatedAt).toLocaleString("zh-CN")}</p></div>
+                <a href={`/works?id=${encodeURIComponent(work.id)}`} className="min-w-0 flex-1 hover:underline"><p className="truncate font-medium">{work.title}</p><p className="truncate text-sm text-muted-foreground">{work.owner} · {new Date(work.updatedAt).toLocaleString("zh-CN")}</p></a>
                 <Button disabled={pending} variant="ghost" onClick={() => void transfer({ ...work,kind: "work" })}><Download />导出</Button>
             </li>)}</ul>
         </section>}

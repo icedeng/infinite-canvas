@@ -4,7 +4,7 @@ import type { CloudProject } from "@infinite-canvas/shared/wayvia";
 import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
 import { canvasApi, CanvasApiError, errorMessage } from "./canvas-api";
-import { pluginGeneration } from "./cloud-plugins";
+import { editorGeneration, pluginGeneration } from "./cloud-plugins";
 
 const unavailable = async (): Promise<never> => { throw new StorageError("STORAGE_UNAVAILABLE"); };
 const inactive: StorageCollection = {
@@ -118,13 +118,20 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
         },
         works: {
             ...inactive,
-            create: work => canvasApi<boolean>("/works",{ create: true,work }),
+            editorGeneration,
+            create: work => canvasApi<boolean>("/works",{ create:true,work,generation:pluginGeneration(work.owner) }),
             syncRecords: works,
-            compareSync: (expected,next) => canvasApi<boolean>("/works",{ expected,next }),
-            async getItem<T>(key: string) { return ((await works()).find(item => item.id === key)?.work ?? null) as T | null; },
+            compareSync: (expected,next) => canvasApi<boolean>("/works",{
+                expected,next,generation:expected ? pluginGeneration(next.work.owner) : undefined,
+            }),
+            async getItem<T>(key:string) {
+                const entry = await canvasApi<WorkSyncRecord|null>(`/works?id=${encodeURIComponent(key)}`);
+                return (entry?.work ?? null) as T|null;
+            },
             async setItem<T>(key: string,work: T) {
                 if ((work as {workId?: string})?.workId !== key) throw new StorageError("STORAGE_INVALID");
-                await canvasApi("/works",{ create: false,work });
+                const owner = (work as { owner:string }).owner;
+                await canvasApi("/works",{ create:false,work,generation:pluginGeneration(owner) });
                 return work;
             },
             async iterate<T,R>(fn: (value: T,key: string,index: number) => R) {

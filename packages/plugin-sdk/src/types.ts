@@ -401,6 +401,8 @@ export type PluginNavigation = {
 
 export type PluginPageProps = {
     ctx: PluginContext;
+    /** 从独立作品入口打开时，由宿主绑定已核对归属的作品。 */
+    work?: PluginWorkInfo & { data: PluginProjectData };
     /** 全部主导航入口，包括已隐藏的入口，可用于配置界面。 */
     navigation: readonly PluginNavigationEntry[];
 };
@@ -411,6 +413,8 @@ export type PluginPage = {
     icon?: ReactNode;
     /** 为 true 时进入主导航；否则只能通过链接访问。 */
     navigation?: boolean;
+    /** 声明此页可编辑本插件创建的独立作品。 */
+    workEditor?: boolean;
     Content: ComponentType<PluginPageProps>;
 };
 
