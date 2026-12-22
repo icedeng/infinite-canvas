@@ -246,6 +246,27 @@ CREATE TABLE IF NOT EXISTS canvas.site_current (
 INSERT INTO canvas.site_current(version) VALUES (1) ON CONFLICT DO NOTHING;
 CREATE OR REPLACE VIEW canvas.site AS
     SELECT c.version,v.settings FROM canvas.site_current c JOIN canvas.site_versions v USING (version);
+CREATE TABLE IF NOT EXISTS canvas.backup_records (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    component text NOT NULL CHECK (component IN ('database','objects','master')),
+    result text NOT NULL CHECK (result IN ('saved','failed','verified','invalid','requested')),
+    reference text NOT NULL,
+    happened_at timestamptz NOT NULL,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS recent_backups ON canvas.backup_records(component,happened_at DESC,created_at DESC);
+CREATE TABLE IF NOT EXISTS canvas.incident_events (
+    task_id uuid NOT NULL REFERENCES canvas.generation_tasks,
+    version integer NOT NULL,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    assigned_to uuid REFERENCES canvas.users,
+    state text NOT NULL CHECK (state IN ('acknowledged','recovered','closed')),
+    note text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(task_id,version)
+);
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-operations-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.works (
     user_id uuid NOT NULL REFERENCES canvas.users,
     work_id text NOT NULL,

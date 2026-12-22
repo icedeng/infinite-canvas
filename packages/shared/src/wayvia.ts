@@ -43,6 +43,24 @@ export const siteSettings = z.object({
 export type SiteSettings = z.infer<typeof siteSettings>;
 export type SiteVersion = { version: number; settings: SiteSettings; updatedAt: string; actor: string | null };
 export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience">;
+export const backupComponents = { database: "PostgreSQL", objects: "S3 版本或副本", master: "加密主密钥" };
+export const backupResults = { saved: "备份成功", failed: "备份失败", verified: "恢复演练通过", invalid: "恢复演练失败", requested: "申请恢复" };
+export const incidentStates = { open: "待处理", acknowledged: "已确认", recovered: "已恢复", closed: "已关闭" };
+export type BackupRecord = {
+    component: keyof typeof backupComponents; result: keyof typeof backupResults; reference: string;
+    happenedAt: string; actor: string; id: string;
+};
+export type Incident = {
+    id: string; username: string; status: string; requestId: string; updatedAt: string;
+    state: keyof typeof incidentStates; version: number; assigned: string | null; note: string | null; actor: string | null;
+};
+export type Operations = {
+    at: string; database: string; schema: string; api: string; node: string;
+    worker: { enabled: boolean; tick: string | null; lastSuccess: string | null; failures: number };
+    queued: number; expired: number; streams: number; lastMedia: string | null;
+    storage: { name: string; checked: string | null; failed: boolean } | null;
+    backups: BackupRecord[]; admins: string[];
+};
 export const generationKinds = ["text", "chat", "image", "video", "audio"] as const;
 export type GenerationKind = typeof generationKinds[number];
 export const uploadKinds = ["image", "video", "audio", "attachment"] as const;

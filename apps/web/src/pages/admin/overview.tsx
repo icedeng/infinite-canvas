@@ -8,6 +8,11 @@ import { canvasApi, CanvasApiError, errorMessage } from "@/lib/canvas-api";
 const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
+    "quota.update": "更新平台配额", "site.normal": "发布正常模式", "site.paused": "暂停生成",
+    "site.prepare": "发布维护预告", "site.readonly": "进入只读维护",
+    "incident.acknowledged": "确认告警", "incident.recovered": "确认恢复", "incident.closed": "关闭告警",
+    "backup.saved": "登记备份成功", "backup.failed": "登记备份失败", "backup.verified": "登记恢复演练通过",
+    "backup.invalid": "登记恢复演练失败", "backup.requested": "登记恢复申请",
     "login.denied": "登录失败","admin.denied": "拒绝管理访问","recheck.denied": "管理员密码验证失败",
     "asset.check.ready": "原件信息匹配","asset.check.missing": "未找到原件","asset.check.mismatch": "原件信息不匹配",
     "project.delete": "移入画布回收站","project.restore": "恢复画布",
@@ -55,7 +60,8 @@ export function OverviewPage() {
                     <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-3xl font-medium tabular-nums">{value}</dd></div>)}
             </dl>
             <p className="mb-9 text-sm">{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}
-                <a className="ml-3 underline underline-offset-4" href="/admin/storage">管理存储</a></p>
+                <a className="ml-3 underline underline-offset-4" href="/admin/storage">管理存储</a>
+                <a className="ml-3 underline underline-offset-4" href="/admin/operations">运行状态、告警与备份</a></p>
             <h2 className="text-lg font-semibold">全站生成任务</h2>
             <div className="mb-8 mt-3 flex flex-wrap gap-2">
                 {Object.entries(taskStates).map(([status,label]) => <Button asChild variant="outline" key={status}>

@@ -12,6 +12,7 @@ import { upstream } from "./upstream.js";
 import { seal, unseal } from "./vault.js";
 import { canDispatch } from "./quotas.js";
 import { checkSite } from "./site.js";
+import { metrics } from "./operations.js";
 
 type Job = {
     task_id: string; user_id: string; input: MediaInput; status: string; key_version: string;
@@ -251,6 +252,7 @@ export function startWorkers() {
     let closing = false;
     async function work() {
         const job = await claim();
+        metrics.lastSuccess = new Date();
         if (!job) return;
         const controller = new AbortController();
         const timer = setInterval(() => {
@@ -267,8 +269,12 @@ export function startWorkers() {
         } finally { clearInterval(timer); }
     }
     function tick() {
+        metrics.tick = new Date();
         while (!closing && active.size < timing.CANVAS_MEDIA_WORKERS) {
-            const task = work().catch(() => console.error("媒体执行中断，等待核对租约")).finally(() => active.delete(task));
+            const task = work().catch(() => {
+                metrics.failures++;
+                console.error("媒体执行中断，等待核对租约");
+            }).finally(() => active.delete(task));
             active.add(task);
         }
     }

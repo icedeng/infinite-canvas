@@ -11,6 +11,7 @@ import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
 import { operationSignal, upstream } from "./upstream.js";
 import { checkGeneration } from "./quotas.js";
+import { metrics } from "./operations.js";
 
 export const models = Router();
 const identity = z.object({
@@ -138,6 +139,8 @@ models.post(["/execute", "/chat"], async (req, res) => {
             return void res.json(result);
         }
         res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
+        metrics.streams++;
+        res.once("close", () => { metrics.streams--; });
         res.flushHeaders();
         let drain = false;
         const parser = createParser({ onEvent(event) {
