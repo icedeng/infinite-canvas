@@ -121,6 +121,7 @@ export async function runTextAgent(protocol: TextAgentProtocol, args: RunPluginA
         experimental_download: async (requests) => Promise.all(requests.map(async ({ url, isUrlSupportedByModel }) => {
             signal?.throwIfAborted();
             if (isChatImageKey(url.href)) {
+                if (network.kind === "cloud") return null;
                 const blob = await getImageBlob(url.href);
                 if (!blob) throw new Error("CHAT_REFERENCE_MISSING");
                 return { data: new Uint8Array(await blob.arrayBuffer()), mediaType: blob.type };

@@ -55,7 +55,7 @@ export function ProjectsPage() {
             <h1 className="text-2xl font-semibold tracking-tight">我的画布</h1>
             <Button className="h-11" onClick={() => { setError(""); setAction("create"); }}><Plus />新建画布</Button>
         </div>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">画布保存后，可在其他设备登录继续编辑。当前支持手动编辑和上传素材，模型生成尚未开放。</p>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">画布保存后，可在其他设备登录继续编辑。在画布设置中配置个人渠道即可生成文本和聊天。管理员可以查看生成任务和输出。</p>
         {!action && error && <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-destructive">{error}<Button variant="outline" onClick={() => void load()}>重新加载</Button></div>}
         <ul className="mt-7 divide-y border-t">
             {items.map(item => <li key={item.id} className="flex items-center gap-3">

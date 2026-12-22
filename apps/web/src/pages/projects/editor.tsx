@@ -4,7 +4,10 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { serializeCanvasDocument } from "@infinite-canvas/shared/storage-data";
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
 import { AppConfigModal } from "@infinite-canvas/workbench/components/layout/app-config-modal";
+import { AgentPanel } from "@infinite-canvas/workbench/components/agent/agent-panel";
 import { channelWrites } from "@workbench/stores/use-config-store";
+import { useAgentChatStore } from "@workbench/stores/use-agent-chat-store";
+import { stopAgentMessage } from "@workbench/services/api/agent-chat";
 import CanvasProjectPage from "@infinite-canvas/workbench/pages/canvas/project";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
@@ -13,9 +16,16 @@ function EditorRoute() {
     const blocker = useBlocker(({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname);
     useEffect(() => {
         if (blocker.state !== "blocked") return;
-        void Promise.all([useCanvasStore.getState().flush(), channelWrites.flush()]).then(() => location.assign("/canvas"), () => blocker.reset());
+        const project = useCanvasStore.getState().projects[0]?.id;
+        void (async () => {
+            if (project) await stopAgentMessage([project]);
+            await Promise.all([useCanvasStore.getState().flush(), channelWrites.flush(), useAgentChatStore.getState().flush(project)]);
+        })().then(() => location.assign("/canvas"), () => blocker.reset());
     }, [blocker]);
-    return <CanvasProjectPage />;
+    return <div className="flex h-full min-w-0">
+        <div className="min-w-0 flex-1"><CanvasProjectPage /></div>
+        <AgentPanel />
+    </div>;
 }
 const router = createBrowserRouter([{ path: "/canvas/:id", element: <EditorRoute /> }]);
 

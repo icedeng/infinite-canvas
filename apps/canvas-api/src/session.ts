@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { parse } from "cookie";
+import { verify } from "@node-rs/argon2";
 import type { Request, Response } from "express";
 import type { PoolClient } from "pg";
 import type { WayviaAccount } from "@infinite-canvas/shared/wayvia";
@@ -36,4 +37,10 @@ export async function admin(req: Request, client?: PoolClient) {
     const user = await account(req, client);
     if (!user.admin) throw new ApiError(403, "需要管理员权限");
     return user;
+}
+
+export async function recheck(req: Request, password: string) {
+    const user = await admin(req);
+    const { rows: [row] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
+    if (!await verify(row.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
 }

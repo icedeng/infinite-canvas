@@ -134,3 +134,50 @@ CREATE TABLE IF NOT EXISTS canvas.model_policy (
     disabled_scripts text[] NOT NULL DEFAULT '{}'
 );
 INSERT INTO canvas.model_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS canvas.generation_tasks (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    project_id text NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('text','chat','image','video','audio')),
+    model text NOT NULL,
+    script_id text NOT NULL,
+    status text NOT NULL CHECK (status IN ('queued','running','waiting','archiving','completed','failed','interrupted','cancelled','unknown','partial','archive_failed')),
+    request_id uuid NOT NULL,
+    problem text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    ended_at timestamptz,
+    UNIQUE (user_id, id),
+    FOREIGN KEY (user_id,project_id) REFERENCES canvas.projects(user_id,project_id)
+);
+CREATE INDEX IF NOT EXISTS recent_tasks ON canvas.generation_tasks(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS owner_tasks ON canvas.generation_tasks(user_id,created_at DESC,id DESC);
+CREATE TABLE IF NOT EXISTS canvas.task_outputs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL,
+    task_id uuid NOT NULL,
+    ordinal integer NOT NULL CHECK (ordinal >= 0),
+    body text,
+    asset_id uuid,
+    UNIQUE (task_id, ordinal),
+    FOREIGN KEY (user_id,task_id) REFERENCES canvas.generation_tasks(user_id,id),
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id),
+    CHECK ((body IS NULL) <> (asset_id IS NULL))
+);
+ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS output_id uuid;
+CREATE TABLE IF NOT EXISTS canvas.chat_threads (
+    user_id uuid NOT NULL,
+    project_id text NOT NULL,
+    thread_id text NOT NULL,
+    record jsonb NOT NULL,
+    PRIMARY KEY (user_id,thread_id),
+    FOREIGN KEY (user_id,project_id) REFERENCES canvas.projects(user_id,project_id)
+);
+CREATE TABLE IF NOT EXISTS canvas.chat_assets (
+    user_id uuid NOT NULL,
+    thread_id text NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id,thread_id,asset_id),
+    FOREIGN KEY (user_id,thread_id) REFERENCES canvas.chat_threads(user_id,thread_id),
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
+);

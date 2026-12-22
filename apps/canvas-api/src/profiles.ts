@@ -1,19 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { verify } from "@node-rs/argon2";
-import { Router, type Request } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import type { StorageProfile } from "@infinite-canvas/shared/wayvia";
 import { db, transaction } from "./db.js";
-import { admin, ApiError } from "./session.js";
+import { admin, ApiError, recheck } from "./session.js";
 import { type StoredProfile, encryptCredentials, fields, probe, profile, profileInput, readCredentials, storage } from "./storage.js";
 
 export const profiles = Router();
 const uuid = z.string().uuid();
-async function recheck(req: Request, password: string) {
-    const user = await admin(req);
-    const { rows: [row] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
-    if (!await verify(row.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
-}
 
 profiles.use(async (req, _res, next) => { await admin(req); next(); });
 profiles.get("/", async (_req, res) => {

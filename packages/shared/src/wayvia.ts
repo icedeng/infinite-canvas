@@ -76,6 +76,15 @@ export type AuditEvent = {
     subject: string | null;
     action: string;
     resourceId: string | null;
+    outputId: string | null;
     requestId: string;
     createdAt: string;
 };
+
+export type GenerationSummary = {
+    id: string; username: string; projectId: string; kind: "chat" | "text" | "image" | "video" | "audio";
+    model: string; scriptId: string; status: string; problem: string | null;
+    createdAt: string; endedAt: string | null; requestId: string;
+};
+export type GenerationOutput = { id: string; ordinal: number; mime: string | null; bytes: string | null };
+export type GenerationDetail = GenerationSummary & { outputs: GenerationOutput[] };

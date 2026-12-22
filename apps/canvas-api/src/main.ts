@@ -9,6 +9,8 @@ import { users } from "./users.js";
 import { projects } from "./projects.js";
 import { library } from "./library.js";
 import { overview } from "./overview.js";
+import { chats } from "./chats.js";
+import { tasks } from "./tasks.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -22,10 +24,16 @@ app.use((req, res, next) => {
 });
 app.use("/api/canvas/projects", express.json({ limit: config.CANVAS_PROJECT_BYTES }), projects);
 app.use("/api/canvas/library", express.json({ limit: config.CANVAS_PROJECT_BYTES }), library);
+app.use("/api/canvas/chats", express.json({ limit: config.CANVAS_PROJECT_BYTES }), chats);
+if (process.env.CANVAS_MASTER_KEY_FILE) {
+    const { models } = await import("./models.js");
+    app.use("/api/canvas/models", express.json({ limit: config.CANVAS_MODEL_BYTES }), models);
+}
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
 app.use("/api/canvas/admin/users", users);
 app.use("/api/canvas/admin", overview);
+app.use("/api/canvas/admin/tasks", tasks);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
     await db.query("SELECT 1 FROM canvas.channel_settings, canvas.channel_keys, canvas.model_policy LIMIT 0");
     const { channels, policies } = await import("./channels.js");
@@ -41,6 +49,11 @@ if (process.env.CANVAS_MASTER_KEY_FILE && process.env.CANVAS_S3_ORIGINS) {
 }
 app.use((_req, res) => res.status(404).json({ error: "接口不存在" }));
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (res.headersSent) {
+        console.error("画布流式请求未完成", res.locals.requestId, error.code ?? error.name);
+        res.destroy();
+        return;
+    }
     if (error instanceof ApiError) res.status(error.status).json({ error: error.message });
     else if (error instanceof ZodError || error.type === "entity.parse.failed") res.status(400).json({ error: "请检查提交内容和格式" });
     else if (error.type === "entity.too.large") res.status(413).json({ error: "请求内容超过服务允许的大小" });
@@ -53,5 +66,9 @@ app.use(handleError);
 
 await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT 'canvas.audit_logs'::regclass");
+await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.generation_tasks, canvas.task_outputs LIMIT 0");
+// 首版仅运行一个执行进程。重启后不重放已经发出的流式请求。
+await db.query(`UPDATE canvas.generation_tasks SET status='interrupted', ended_at=now(), problem='服务重启，回复未完成'
+    WHERE kind IN ('text','chat') AND status='running'`);
 const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`));
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close(() => void db.end()));

@@ -9,7 +9,6 @@ import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { storage } from "@workbench/services/storage/runtime";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
 
@@ -43,7 +42,7 @@ export function registerBuiltinApplicationActions() {
                     ...items,
                     ...(canvasScope ? [
                         { id: "builtin:shortcuts", type: "action" as const, title: "快捷键", icon: <Keyboard className="size-4" />, run: () => hostActions.canvasOpenShortcuts(undefined, ctx.signal) },
-                        { id: "builtin:agent", type: "content" as const, title: "Agent", hidden: storage.kind === "cloud", content: <CanvasAgentAction /> },
+                        { id: "builtin:agent", type: "content" as const, title: "Agent", content: <CanvasAgentAction /> },
                     ] : []),
                 ];
             },

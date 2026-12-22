@@ -2,11 +2,11 @@ import { Router, type Response } from "express";
 import { json } from "node:stream/consumers";
 import { z } from "zod";
 import { channelsSchema, type ModelChannel } from "@infinite-canvas/shared/channels";
-import { channelDefaults, cloudScripts, type CloudChannels, type ModelPolicy } from "@infinite-canvas/shared/wayvia";
+import { channelDefaults, cloudScripts, type CloudChannels } from "@infinite-canvas/shared/wayvia";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
 import { config } from "./config.js";
 import { db, transaction } from "./db.js";
-import { account, admin, ApiError } from "./session.js";
+import { account, admin, ApiError, recheck } from "./session.js";
 import { seal, unseal } from "./vault.js";
 import { checkPolicy, modelBase, operationSignal, readPolicy, upstream } from "./upstream.js";
 
@@ -118,13 +118,16 @@ policies.get("/", async (req, res) => {
 });
 
 policies.post("/", async (req, res) => {
+    await admin(req);
     const hosts = z.array(z.string().trim().toLowerCase().refine(value => {
         try { return modelBase(`https://${value}`) === `https://${value}`; } catch { return false; }
     }));
-    const input: ModelPolicy = z.object({
+    const { password, ...input } = z.object({
+        password: z.string().min(1),
         version: z.number().int().positive(), allowHosts: hosts, denyHosts: hosts,
         disabledModels: z.array(z.string().trim().min(1)), disabledScripts: z.array(z.enum(cloudScripts)),
     }).strict().parse(req.body);
+    await recheck(req, password);
     await transaction(async client => {
         const actor = await admin(req, client);
         const saved = await client.query(`UPDATE canvas.model_policy SET allow_hosts=$1, deny_hosts=$2, disabled_models=$3,

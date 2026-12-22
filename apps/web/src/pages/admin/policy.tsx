@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { cloudScripts, type ModelPolicy } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
@@ -31,7 +32,7 @@ export function PolicyPage() {
         const lines = (field: string) => [...new Set(String(data.get(field)).split("\n").map(item => item.trim()).filter(Boolean))];
         try {
             await canvasApi(path, {
-                version: policy.version, allowHosts: lines("allowHosts"), denyHosts: lines("denyHosts"),
+                password: data.get("password"), version: policy.version, allowHosts: lines("allowHosts"), denyHosts: lines("denyHosts"),
                 disabledModels: lines("disabledModels"), disabledScripts: data.getAll("disabledScripts"),
             });
             await load();
@@ -55,6 +56,10 @@ export function PolicyPage() {
                     {id === "openai-text" ? "Responses" : "Chat Completions"}
                 </label>)}
             </fieldset>
+            <label className="grid gap-3 py-5 text-sm sm:grid-cols-2">
+                <span>验证管理员密码<span className="mt-1 block text-muted-foreground">保存后立即影响所有账号的新请求。</span></span>
+                <Input type="password" autoComplete="current-password" name="password" required />
+            </label>
             <div className="flex items-center justify-between gap-3 py-5">
                 <p role="status" className="text-sm text-muted-foreground">{message || `当前版本 ${policy.version}`}</p>
                 <Button className="h-11" disabled={pending}>{pending ? "正在保存…" : "保存全站策略"}</Button>

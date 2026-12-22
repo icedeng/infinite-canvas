@@ -1,6 +1,6 @@
 import type { StorageAdapter, StorageCollection } from "@infinite-canvas/shared/storage";
 import type { CloudProject } from "@infinite-canvas/shared/wayvia";
-import { StorageError } from "@infinite-canvas/shared/storage-data";
+import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
 import { canvasApi, CanvasApiError, errorMessage } from "./canvas-api";
 
@@ -38,6 +38,7 @@ function files(collection: "images" | "media" | "previews"): StorageCollection {
 export function cloudStorage(userId: string, initialProjectId: string, report: (message: string) => void): StorageAdapter {
     const revisions = new Map<string, number>();
     const preferencesKey = (key: string) => `wayvia:view:${userId}:${key}`;
+    const records = () => canvasApi<ChatSyncRecord[]>(`/chats?project=${encodeURIComponent(initialProjectId)}`);
     return {
         kind: "cloud",
         projects: {
@@ -86,7 +87,25 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
             },
         },
         agentRecords: inactive, imageRecords: inactive, audioRecords: inactive, videoRecords: inactive,
-        chats: { ...inactive, syncRecords: unavailable, compareSync: unavailable, deleteThread: unavailable },
+        chats: {
+            ...inactive,
+            syncRecords: records,
+            async getItem<T>(id: string) { return ((await records()).find(item => item.id === id)?.thread ?? null) as T | null; },
+            async iterate<T, R>(iterator: (value: T, key: string, index: number) => R) {
+                let index = 0;
+                for (const row of await records()) if (row.thread) {
+                    const result = iterator(row.thread as T, row.id, ++index);
+                    if (result !== undefined) return result;
+                }
+            },
+            async setItem<T>(key: string, value: T) {
+                const saved = await canvasApi<T>("/chats", { next: storedChatSyncRecord({ key, value }) });
+                if (!saved) throw new StorageError("STORAGE_INVALID");
+                return saved;
+            },
+            compareSync: (expected, next) => canvasApi<boolean>("/chats", { expected, next }),
+            async deleteThread(id, projectId, updatedAt) { await canvasApi("/chats", { next: { id, projectId, updatedAt, thread: null } }); },
+        },
         works: { ...inactive, create: unavailable, syncRecords: unavailable, compareSync: unavailable },
         editAssetLibrary: edits => canvasApi<void>("/library", edits),
         installArchive: unavailable, comparePluginSyncData: unavailable,

@@ -9,6 +9,8 @@ const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
     "policy.save": "更新模型访问策略",
+    "task.preview": "授权查看生成结果", "task.detail": "查看任务详情",
+    "task.preview.denied": "拒绝查看生成结果", "task.detail.denied": "拒绝查看任务详情",
     bootstrap: "初始化管理员", login: "登录", activate: "激活账号", "password-reset": "完成密码重置",
     create: "创建邀请", invite: "重新邀请", reset: "签发重置链接", revoke: "撤销链接",
     disable: "禁用账号", enable: "恢复账号", logout: "全端下线", "session.revoke": "下线指定会话",
@@ -110,6 +112,7 @@ export function AuditPage() {
                     <span className="ml-3">{event.actor ?? "系统"}{event.subject && event.subject !== event.actor ? ` → ${event.subject}` : ""}</span>
                     <details className="mt-1 text-xs text-muted-foreground"><summary className="w-fit cursor-pointer py-1">请求详情</summary>
                         <p>请求 ID {event.requestId}</p>{event.resourceId && <p>资源 ID {event.resourceId}</p>}
+                        {event.outputId && <p>输出 ID {event.outputId}</p>}
                     </details>
                 </div>
             </li>)}

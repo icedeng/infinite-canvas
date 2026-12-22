@@ -37,7 +37,7 @@ overview.get("/audit-logs", async (req, res) => {
         username: z.string().trim().optional(), action: z.string().trim().optional(),
     }).strict().parse(req.query);
     const { rows } = await db.query(`SELECT a.id, actor.username AS actor, target.username AS subject, a.action,
-            a.resource_id AS "resourceId", a.request_id AS "requestId", a.created_at AS "createdAt"
+            a.resource_id AS "resourceId", a.output_id AS "outputId", a.request_id AS "requestId", a.created_at AS "createdAt"
         FROM canvas.audit_logs a LEFT JOIN canvas.users actor ON a.actor_id = actor.id
         LEFT JOIN canvas.users target ON a.subject_id = target.id
         WHERE ($1::bigint IS NULL OR a.id < $1)
