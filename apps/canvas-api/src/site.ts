@@ -32,7 +32,7 @@ export function notifyMember(user:string) {
 async function read(client?: PoolClient, update = false) {
     if (client) await client.query(`SELECT version FROM canvas.site_current FOR ${update ? "UPDATE" : "SHARE"}`);
     const { rows: [row] } = await (client ?? db).query<{version:number;settings:SiteSettings}>("SELECT version,settings FROM canvas.site");
-    return row;
+    return {version:row.version,settings:siteSettings.parse(row.settings)};
 }
 
 export async function checkSite(client: PoolClient, action: "write" | "upload" | GenerationKind) {
@@ -96,7 +96,7 @@ site.get("/admin/site",async (req,res) => {
     await admin(req);
     const { rows } = await db.query(`SELECT v.version,v.settings,v.updated_at AS "updatedAt",u.username AS actor
         FROM canvas.site_versions v LEFT JOIN canvas.users u ON v.actor_id=u.id ORDER BY version DESC`);
-    res.json(rows);
+    res.json(rows.map(row => ({...row,settings:siteSettings.parse(row.settings)})));
 });
 site.post("/admin/site",async (req,res) => {
     const { version,settings,password } = z.object({

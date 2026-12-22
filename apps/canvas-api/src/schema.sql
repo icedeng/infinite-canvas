@@ -370,7 +370,7 @@ CREATE TABLE IF NOT EXISTS canvas.site_versions (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO canvas.site_versions(version,settings) VALUES (1,
-    '{"mode":"normal","title":"Wayvia","loginNote":"","announcement":"","audience":"all","starts":null,"ends":null,"maintenance":"","uploads":true,"disabled":[]}')
+    '{"mode":"normal","title":"Wayvia","loginNote":"","logo":"","icon":"","homeUrl":"","helpUrl":"","feedbackUrl":"","announcement":"","audience":"all","starts":null,"ends":null,"maintenance":"","uploads":true,"disabled":[]}')
     ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS canvas.site_current (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),

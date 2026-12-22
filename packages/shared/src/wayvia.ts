@@ -19,9 +19,10 @@ const catalogFields = {
     id:z.string().uuid(), name:z.string().trim().min(1), enabled:z.boolean(),
     groups:z.array(z.string().uuid()), order:z.number().int().safe(),
 };
+const siteImage = z.string().trim().regex(/^(?:\/(?:sponsors|branding)\/[\w-]+\.(?:svg|png|webp|jpe?g))?$/i);
 export const channelTemplate = z.object({
     ...catalogFields, description:z.string().trim(), baseUrl:z.string().trim().min(1),
-    website:z.string().trim().min(1), logo:z.string().trim().regex(/^(?:\/(?:sponsors|branding)\/[\w-]+\.(?:svg|png|webp|jpe?g))?$/i),
+    website:z.string().trim().min(1), logo:siteImage,
     listFormat:z.enum(["openai","gemini"]),
 }).strict();
 export const catalogModel = z.object({
@@ -100,10 +101,22 @@ export type WayviaAccount = { id: string; username: string; admin: boolean; duty
 export const siteModes = {
     normal: "正常开放", paused: "暂停生成", prepare: "准备只读维护", readonly: "只读维护",
 } as const;
+export const siteLinks = { homeUrl:"Wayvia 主站",helpUrl:"使用帮助",feedbackUrl:"意见反馈" };
+const siteLink = z.string().trim().refine(value => {
+    if (!value) return true;
+    try {
+        const url = new URL(value);
+        return url.protocol==="https:" && !url.username && !url.password && !url.search && !url.port &&
+            /^https:\/\/[^/]+/i.test(value) && !/[\s\\]/.test(value);
+    } catch { return false; }
+});
+export const defaultBrand = {title:"Wayvia",loginNote:"",logo:"",icon:"",homeUrl:"",helpUrl:"",feedbackUrl:""};
 export const siteSettings = z.object({
     mode: z.enum(["normal","paused","prepare","readonly"]),
     title: z.string().trim().min(1),
     loginNote: z.string().trim(),
+    logo:siteImage.default(""),icon:siteImage.default(""),
+    homeUrl:siteLink.default(""),helpUrl:siteLink.default(""),feedbackUrl:siteLink.default(""),
     announcement: z.string().trim(),
     audience: z.enum(["all","members"]),
     starts: z.string().datetime().nullable(),

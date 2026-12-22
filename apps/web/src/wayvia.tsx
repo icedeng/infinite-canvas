@@ -16,7 +16,7 @@ import { ManagedChannelsPage } from "@/pages/admin/channels";
 import { DutyPage, TasksPage } from "@/pages/admin/tasks";
 import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
-import { SitePage, SiteNotice } from "@/pages/admin/site";
+import { SiteBrand, SitePage, SiteNotice } from "@/pages/admin/site";
 import { OperationsPage } from "@/pages/admin/operations";
 import { PluginsPage } from "@/pages/admin/plugins";
 import { SecurityPage } from "@/pages/admin/security";
@@ -64,6 +64,8 @@ function Wayvia() {
             void canvasApi<SiteStatus>("/site",undefined,request.signal).then(status => {
                 setSite(status);
                 document.title = `${status.title} · 无限画布`;
+                const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+                if (icon && icon.getAttribute("href")!==(status.icon || "/logo.svg")) icon.href = status.icon || "/logo.svg";
             }).catch(() => undefined);
         }
         refresh();
@@ -134,9 +136,8 @@ function Wayvia() {
         <SiteNotice status={site} />{pluginError && <p role="alert" className="px-5 py-2 text-sm">{pluginError}</p>}
     </>} />;
     return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
-        <header className="flex min-h-16 items-center gap-1 border-b px-2 sm:gap-3 sm:px-10">
-            <img src="/logo.svg" alt="" className="size-7 shrink-0 dark:invert" />
-            <span className="max-w-[35vw] truncate text-lg font-semibold tracking-tight">{site?.title ?? "Wayvia"}</span>
+        <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-2 sm:gap-3 sm:px-10">
+            <SiteBrand status={site} />
             <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
             <div className="ml-auto flex items-center gap-1 sm:min-w-0">
                 {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/users"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
