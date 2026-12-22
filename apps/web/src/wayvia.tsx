@@ -87,7 +87,7 @@ function Wayvia() {
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : location.pathname === "/history" ? <MediaHistory />
-            : !adminPage ? <ProjectsPage />
+            : !adminPage ? <ProjectsPage userId={account.id} />
             : account.admin ? <>
                 <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">
                     {Object.entries(sections).map(([id, title]) => <Button key={id} asChild variant="ghost" className="h-12 shrink-0 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href={`/admin/${id}`} aria-current={section === id ? "page" : undefined}>{title}</a></Button>)}

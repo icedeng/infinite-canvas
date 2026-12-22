@@ -1,17 +1,15 @@
 import type { PluginWorkInfo } from "@infinite-canvas/plugin-sdk";
 import type { ReadonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
-import { mapCanvasResources, mapWorkResources } from "@infinite-canvas/shared/canvas/ops/archive-resources";
+import { mapCanvasResources } from "@infinite-canvas/shared/canvas/ops/archive-resources";
 import type { CanvasDocument, PluginStandaloneWork } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
-import { archiveResourceId, archiveResources, assertArchiveInstall, decodeWorkArchive, encodeWorkArchive, mapArchiveThread, type ArchiveEntry, type ArchiveInstall, type ArchivePreferences, type ArchiveResource, type WorkArchive } from "@infinite-canvas/shared/work-archive";
+import { archiveResources, decodeWorkArchive, encodeWorkArchive, type ArchiveEntry, type ArchiveResource, type WorkArchive } from "@infinite-canvas/shared/work-archive";
 import { storage } from "@workbench/services/storage/runtime";
 import { readProjectChats, receiveProjectChats } from "@workbench/stores/use-agent-chat-store";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
-import { nanoid } from "nanoid";
+import { prepare, type Prepared } from "./prepare-archive";
 import { cloneNodeForCopy } from "./node-copy";
-
-type Prepared = { install: ArchiveInstall; preferences?: ArchivePreferences; activeThreadId?: string | null };
 
 export class ArchivePublishError extends Error {
     constructor(done: number, total: number, cause: unknown) {
@@ -67,45 +65,6 @@ export async function exportWorkArchive(works: PluginStandaloneWork[], signal: A
     const zip = await encodeWorkArchive(await collect(works.map((work) => ({ kind: "work", work: structuredClone(work) })), signal));
     signal.throwIfAborted();
     return zip;
-}
-
-async function prepare(archive: WorkArchive, operation: "import" | "copy", signal: AbortSignal, title?: string): Promise<Prepared[]> {
-    const blobs = new Map(archive.files.map(({ resource, blob }) => [archiveResourceId(resource), blob]));
-    const prepared: Prepared[] = [];
-    for (const entry of archive.entries) {
-        signal.throwIfAborted();
-        const id = crypto.randomUUID();
-        const files: ArchiveInstall["files"] = [];
-        const targets = new Map<string, string>();
-        for (const [identity, source] of archiveResources(entry)) {
-            const blob = blobs.get(identity);
-            if (!blob) throw new StorageError("STORAGE_INVALID");
-            const key = source.collection === "plugin-files" ? crypto.randomUUID() : `${source.collection === "images" ? "image" : "file"}:${nanoid()}`;
-            targets.set(identity, key);
-            files.push({ resource: { ...source, key }, blob });
-        }
-        const remap = (resource: ArchiveResource) => targets.get(archiveResourceId(resource))!;
-        let next: ArchiveEntry;
-        if (entry.kind === "work") {
-            next = { kind: "work", work: { ...mapWorkResources(entry.work, remap), workId: id, title: title ?? entry.work.title } };
-        } else {
-            const document = mapCanvasResources(entry.document, remap);
-            const now = new Date().toISOString();
-            const threadIds = new Map(entry.threads.map((thread) => [thread.id, crypto.randomUUID()]));
-            next = { kind: "canvas", document: { ...document, id, title: title ?? document.title, createdAt: now, updatedAt: now, nodes: document.nodes.map(cloneNodeForCopy) },
-                preferences: entry.preferences, activeThreadId: entry.activeThreadId && threadIds.get(entry.activeThreadId)!, threads: entry.threads.map((thread) => ({
-                    ...mapArchiveThread(thread, remap), id: threadIds.get(thread.id)!, projectId: id,
-                })) };
-        }
-        const transformed = next;
-        if (transformed.kind === "work") prepared.push({ install: { target: transformed, files } });
-        else {
-            const { preferences, activeThreadId, ...target } = transformed;
-            prepared.push({ install: { target, files }, preferences, activeThreadId });
-        }
-    }
-    for (const { install, preferences } of prepared) assertArchiveInstall(install, preferences);
-    return prepared;
 }
 
 async function publish(make: () => Promise<Prepared[]>, signal: AbortSignal): Promise<PluginWorkInfo[]> {

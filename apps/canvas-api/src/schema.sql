@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS canvas.assets (
 CREATE INDEX IF NOT EXISTS asset_profile ON canvas.assets(profile_id);
 ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS resource_id uuid;
 ALTER TABLE canvas.storage_profiles ADD COLUMN IF NOT EXISTS key_hint text;
-ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS collection text CHECK (collection IN ('images','media','previews'));
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS collection text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS storage_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS ready_asset_key ON canvas.assets(user_id, collection, storage_key)
     WHERE object_key IS NOT NULL;
@@ -214,3 +214,27 @@ CREATE TABLE IF NOT EXISTS canvas.queue_control (
 );
 INSERT INTO canvas.queue_control DEFAULT VALUES ON CONFLICT DO NOTHING;
 ALTER TABLE canvas.queue_control ADD COLUMN IF NOT EXISTS accepting boolean NOT NULL DEFAULT true;
+
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='canvas.assets'::regclass AND conname='asset_collections') THEN
+        ALTER TABLE canvas.assets DROP CONSTRAINT IF EXISTS assets_collection_check;
+        ALTER TABLE canvas.assets ADD CONSTRAINT asset_collections CHECK (collection IN ('images','media','previews','plugin-files'));
+    END IF;
+END $$;
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS sha256 text;
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS original_mime text;
+CREATE TABLE IF NOT EXISTS canvas.works (
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    work_id text NOT NULL,
+    record jsonb NOT NULL,
+    PRIMARY KEY (user_id,work_id),
+    CHECK (record->>'id'=work_id)
+);
+CREATE TABLE IF NOT EXISTS canvas.work_assets (
+    user_id uuid NOT NULL,
+    work_id text NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id,work_id,asset_id),
+    FOREIGN KEY (user_id,work_id) REFERENCES canvas.works(user_id,work_id),
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
+);

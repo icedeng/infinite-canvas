@@ -5,6 +5,9 @@ import { mapCanvasResources } from "@infinite-canvas/shared/canvas/ops/archive-r
 import { config } from "./config.js";
 import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
+import { pluginAttachments } from "./works.js";
+import { saveThread } from "./chats.js";
+import { archiveThreadSchema } from "@infinite-canvas/shared/chat";
 
 export const projects = Router();
 const projectId = z.string().regex(/^[a-zA-Z0-9_-]+$/);
@@ -42,8 +45,8 @@ projects.get("/:id", async (req, res) => {
 
 function prepare(input: CanvasDocument) {
     const keys = new Map<string, { collection: string; key: string }>();
-    if (input.pluginDomains?.length || input.nodes.some(node => node.metadata?.webVideoTask)) {
-        throw new ApiError(400, "云端画布暂未开放插件数据和本地视频任务");
+    if (input.nodes.some(node => node.metadata?.webVideoTask)) {
+        throw new ApiError(400, "云端画布不能接管浏览器本地视频任务");
     }
     for (const node of input.nodes) {
         const meta = node.metadata;
@@ -55,7 +58,7 @@ function prepare(input: CanvasDocument) {
         }
     }
     const document = mapCanvasResources(input, resource => {
-        keys.set(JSON.stringify([resource.collection, resource.key]), resource);
+        if (resource.collection !== "plugin-files") keys.set(JSON.stringify([resource.collection, resource.key]), resource);
         return resource.key;
     }, false);
     const json = JSON.stringify(document);
@@ -68,11 +71,15 @@ function prepare(input: CanvasDocument) {
 projects.post("/:id", async (req, res) => {
     await account(req);
     const id = projectId.parse(req.params.id);
-    const { document, revision: expected } = z.object({
+    const { document, revision: expected,threads } = z.object({
         document: canvasDocumentSchema,
         revision: revision.nullable(),
+        threads: z.array(archiveThreadSchema).optional(),
     }).strict().parse(req.body);
     if (document.id !== id) throw new ApiError(400, "画布标识不一致");
+    if (threads && (expected !== null || threads.some(thread => thread.projectId !== id)
+        || new Set(threads.map(thread => thread.id)).size !== threads.length
+        || document.nodes.some(node => node.metadata?.tasks?.length))) throw new ApiError(400,"作品包只能导入到新画布，不能携带在途任务");
     const { json, keys } = prepare(document);
     const result = await transaction(async client => {
         const user = await account(req, client);
@@ -91,6 +98,11 @@ projects.post("/:id", async (req, res) => {
                     ON a.collection = r.collection AND a.storage_key = r.key
                 WHERE a.user_id = $1 AND a.object_key IS NOT NULL`, [user.id, id, JSON.stringify(keys)]);
             if (refs.rowCount !== keys.length) throw new ApiError(422, "画布包含未归档或不可用的素材");
+        }
+        const attachments = await pluginAttachments(client,user.id,document.pluginDomains);
+        if (attachments.length) await client.query("INSERT INTO canvas.project_assets (user_id,project_id,asset_id) SELECT $1,$2,unnest($3::uuid[])",[user.id,id,attachments]);
+        for (const thread of threads ?? []) {
+            await saveThread(client,user.id,{ id: thread.id,projectId: id,updatedAt: thread.updatedAt,thread });
         }
         return saved.rows[0];
     });

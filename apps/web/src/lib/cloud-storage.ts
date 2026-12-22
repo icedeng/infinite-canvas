@@ -1,4 +1,5 @@
-import type { StorageAdapter, StorageCollection } from "@infinite-canvas/shared/storage";
+import type { StorageAdapter, StorageCollection, WorkSyncRecord } from "@infinite-canvas/shared/storage";
+import { assertArchiveInstall } from "@infinite-canvas/shared/work-archive";
 import type { CloudProject } from "@infinite-canvas/shared/wayvia";
 import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
@@ -11,21 +12,23 @@ const inactive: StorageCollection = {
 };
 const direct = { credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store" } as const;
 
-function files(collection: "images" | "media" | "previews"): StorageCollection {
+function files(collection: "images" | "media" | "previews" | "plugin-files",owner?: string): StorageCollection {
+    const binding = (key: string) => ({ collection,key: owner === undefined ? key : JSON.stringify([owner,key]) });
     return {
         ...inactive,
         async getItem<T>(key: string) {
-            const file = await canvasApi<{ url: string } | null>("/assets/resolve", { collection, key });
+            const file = await canvasApi<{ url: string; originalMime: string | null } | null>("/assets/resolve", binding(key));
             if (!file) return null;
             const response = await fetch(file.url, direct);
             if (!response.ok) throw new StorageError("STORAGE_UNAVAILABLE");
-            return await response.blob() as T;
+            const blob = await response.blob();
+            return (file.originalMime === null ? blob : blob.slice(0,blob.size,file.originalMime)) as T;
         },
         async setItem<T>(key: string, value: T) {
             if (!(value instanceof Blob)) throw new StorageError("STORAGE_INVALID");
-            const mime = value.type.split(";")[0].toLowerCase().replace(/^audio\/x-wav$/, "audio/wav");
+            const mime = owner !== undefined ? "application/octet-stream" : value.type.split(";")[0].toLowerCase().replace(/^audio\/x-wav$/, "audio/wav");
             const upload = await canvasApi<{ id: string; url: string }>("/assets/uploads", {
-                binding: { collection, key }, mime, bytes: value.size,
+                binding: binding(key), mime, bytes: value.size, originalMime: owner !== undefined ? value.type : undefined,
             });
             const response = await fetch(upload.url, { ...direct, method: "PUT", headers: { "Content-Type": mime }, body: value });
             if (!response.ok) throw new StorageError("STORAGE_UNAVAILABLE");
@@ -39,6 +42,7 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
     const revisions = new Map<string, number>();
     const preferencesKey = (key: string) => `wayvia:view:${userId}:${key}`;
     const records = () => canvasApi<ChatSyncRecord[]>(`/chats?project=${encodeURIComponent(initialProjectId)}`);
+    const works = () => canvasApi<WorkSyncRecord[]>("/works");
     return {
         kind: "cloud",
         projects: {
@@ -106,9 +110,44 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
             compareSync: (expected, next) => canvasApi<boolean>("/chats", { expected, next }),
             async deleteThread(id, projectId, updatedAt) { await canvasApi("/chats", { next: { id, projectId, updatedAt, thread: null } }); },
         },
-        works: { ...inactive, create: unavailable, syncRecords: unavailable, compareSync: unavailable },
+        works: {
+            ...inactive,
+            create: work => canvasApi<boolean>("/works",{ create: true,work }),
+            syncRecords: works,
+            compareSync: (expected,next) => canvasApi<boolean>("/works",{ expected,next }),
+            async getItem<T>(key: string) { return ((await works()).find(item => item.id === key)?.work ?? null) as T | null; },
+            async setItem<T>(key: string,work: T) {
+                if ((work as {workId?: string})?.workId !== key) throw new StorageError("STORAGE_INVALID");
+                await canvasApi("/works",{ create: false,work });
+                return work;
+            },
+            async iterate<T,R>(fn: (value: T,key: string,index: number) => R) {
+                let index = 0;
+                for (const row of await works()) {
+                    const result = fn(row.work as T,row.id,++index);
+                    if (result !== undefined) return result;
+                }
+            },
+        },
         editAssetLibrary: edits => canvasApi<void>("/library", edits),
-        installArchive: unavailable, comparePluginSyncData: unavailable,
-        pluginFiles: () => inactive, pluginData: () => inactive,
+        async installArchive(install,preferences) {
+            assertArchiveInstall(install,preferences);
+            for (const { resource,blob } of install.files) {
+                const store = resource.collection === "plugin-files" ? this.pluginFiles(resource.owner) : this[resource.collection];
+                await store.setItem(resource.key,blob);
+            }
+            const { target } = install;
+            if (target.kind === "work") {
+                if (!await this.works.compareSync(null,{ id: target.work.workId,work: target.work,updatedAt: new Date().toISOString() })) {
+                    throw new StorageError("STORAGE_FILE_EXISTS");
+                }
+                return;
+            }
+            const { document,threads } = target;
+            await canvasApi(`/projects/${encodeURIComponent(document.id)}`,{ document,threads,revision: null });
+            if (preferences) await this.preferences.setItem(document.id,preferences).catch(() => undefined);
+        },
+        comparePluginSyncData: unavailable,
+        pluginFiles: owner => files("plugin-files",owner), pluginData: () => inactive,
     };
 }

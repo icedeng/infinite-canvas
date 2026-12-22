@@ -7,23 +7,26 @@ import { profile, storage, uploadLimit } from "./storage.js";
 
 export const assets = Router();
 const uuid = z.string().uuid();
-const binding = z.object({ collection: z.enum(["images", "media", "previews"]), key: z.string().min(1) }).strict();
+const binding = z.object({ collection: z.enum(["images", "media", "previews","plugin-files"]), key: z.string().min(1) }).strict();
 export const mediaMime = z.string().regex(/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|flac|aac))$/);
 const upload = z.object({
-    mime: mediaMime,
+    mime: z.union([mediaMime,z.literal("application/octet-stream")]),
+    originalMime: z.string().regex(/^[\x20-\x7e]*$/).optional(),
     bytes: z.number().int().positive(),
     binding: binding.optional(),
 }).strict();
 
 assets.post("/uploads", async (req, res) => {
     const user = await account(req);
-    const { mime, bytes, binding } = upload.parse(req.body);
-    if (binding && binding.collection !== "media" && !mime.startsWith("image/")) throw new ApiError(400, "图片和预览只能上传图片文件");
+    const { mime, bytes, binding,originalMime } = upload.parse(req.body);
+    const plugin = binding?.collection === "plugin-files";
+    if (plugin !== (mime === "application/octet-stream") || plugin !== (originalMime !== undefined)) throw new ApiError(400, "附件格式不匹配");
+    if (binding && !plugin && binding.collection !== "media" && !mime.startsWith("image/")) throw new ApiError(400, "图片和预览只能上传图片文件");
     if (bytes > uploadLimit) throw new ApiError(413, "文件超过允许的大小");
     const id = randomUUID();
-    const { rows: [asset] } = await db.query(`INSERT INTO canvas.assets (id, user_id, profile_id, mime, bytes, collection, storage_key)
-        SELECT $1, $2, id, $3, $4, $5, $6 FROM canvas.storage_profiles WHERE status = 'active' RETURNING profile_id`,
-    [id, user.id, mime, bytes, binding?.collection, binding?.key]);
+    const { rows: [asset] } = await db.query(`INSERT INTO canvas.assets (id, user_id, profile_id, mime, bytes, collection, storage_key,original_mime)
+        SELECT $1, $2, id, $3, $4, $5, $6,$7 FROM canvas.storage_profiles WHERE status = 'active' RETURNING profile_id`,
+    [id, user.id, mime, bytes, binding?.collection, binding?.key,originalMime]);
     if (!asset) throw new ApiError(409, "管理员尚未启用对象存储");
     const p = await profile(asset.profile_id);
     const store = storage(p);
@@ -44,12 +47,16 @@ assets.post("/:id/complete", async (req, res) => {
     try {
         const head = await store.head(key);
         if (head.ContentLength !== Number(asset.bytes) || head.ContentType !== asset.mime || !head.ETag) throw new ApiError(422, "文件大小或媒体类型不匹配");
-        const mime = await store.mediaType(key, head.ETag);
-        if (mime !== asset.mime && !(mime === "audio/x-wav" && asset.mime === "audio/wav")) {
-            throw new ApiError(422, "文件内容与声明的媒体类型不符");
+        let digest: string | undefined;
+        if (asset.collection === "plugin-files") digest = await store.digest(key,head.ETag);
+        else {
+            const mime = await store.mediaType(key, head.ETag);
+            if (mime !== asset.mime && !(mime === "audio/x-wav" && asset.mime === "audio/wav")) {
+                throw new ApiError(422, "文件内容与声明的媒体类型不符");
+            }
         }
         await store.copy(key, finalKey, head.ETag);
-        const saved = await db.query("UPDATE canvas.assets SET object_key = $1 WHERE id = $2 AND user_id = $3 AND object_key IS NULL", [finalKey, id, user.id]).catch(async error => {
+        const saved = await db.query("UPDATE canvas.assets SET object_key = $1,sha256=$4 WHERE id = $2 AND user_id = $3 AND object_key IS NULL", [finalKey, id, user.id,digest]).catch(async error => {
             if (error.code !== "23505") throw error;
             await store.remove(finalKey).catch(() => undefined);
             throw new ApiError(409, "该资源键已绑定其他文件，请使用新键");
@@ -68,11 +75,11 @@ assets.post("/:id/complete", async (req, res) => {
 assets.post("/resolve", async (req, res) => {
     const user = await account(req);
     const { collection, key } = binding.parse(req.body);
-    const { rows: [asset] } = await db.query(`SELECT profile_id, object_key FROM canvas.assets
+    const { rows: [asset] } = await db.query(`SELECT profile_id, object_key,original_mime FROM canvas.assets
         WHERE user_id = $1 AND collection = $2 AND storage_key = $3 AND object_key IS NOT NULL`, [user.id, collection, key]);
     if (!asset) return void res.json(null);
     const store = storage(await profile(asset.profile_id));
-    try { res.json({ url: await store.read(asset.object_key) }); }
+    try { res.json({ url: await store.read(asset.object_key), originalMime: asset.original_mime }); }
     finally { store.close(); }
 });
 

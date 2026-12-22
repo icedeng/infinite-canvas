@@ -1,6 +1,7 @@
+import type { PoolClient } from "pg";
 import { Router } from "express";
 import { z } from "zod";
-import { canCompareChatSync, chatSyncRecordSchema, ordinaryChatWrite, StorageError } from "@infinite-canvas/shared/storage-data";
+import { type ChatSyncRecord, canCompareChatSync, chatSyncRecordSchema, ordinaryChatWrite, StorageError } from "@infinite-canvas/shared/storage-data";
 import { chatImageKeys } from "@infinite-canvas/shared/chat";
 import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
@@ -34,21 +35,26 @@ chats.post("/", async (req, res) => {
             throw error;
         }
         if (!record || record.projectId !== next.projectId) throw new ApiError(409, "会话和项目不匹配");
-        const json = JSON.stringify(record);
-        if (/"(?:blob:|data:(?:image|video|audio)\/)|X-Amz-Signature=|"(?:apiKey|secretAccessKey|authorization)"\s*:/i.test(json)) {
-            throw new ApiError(400, "聊天不能保存临时地址或密钥");
-        }
-        await client.query(`INSERT INTO canvas.chat_threads (user_id,project_id,thread_id,record) VALUES ($1,$2,$3,$4)
-            ON CONFLICT (user_id,thread_id) DO UPDATE SET record=EXCLUDED.record`, [user.id, next.projectId, next.id, json]);
-        await client.query("DELETE FROM canvas.chat_assets WHERE user_id=$1 AND thread_id=$2", [user.id, next.id]);
-        const keys = record.thread ? [...chatImageKeys(record.thread)] : [];
-        if (keys.length) {
-            const refs = await client.query(`INSERT INTO canvas.chat_assets (user_id,thread_id,asset_id)
-                SELECT user_id,$2,id FROM canvas.assets WHERE user_id=$1 AND collection='images' AND storage_key=ANY($3) AND object_key IS NOT NULL`,
-            [user.id, next.id, keys]);
-            if (refs.rowCount !== keys.length) throw new ApiError(422, "聊天附件不可用");
-        }
+        await saveThread(client,user.id,record);
         return expected === undefined ? record.thread : true;
     });
     res.json(result);
 });
+
+export async function saveThread(client: PoolClient,user: string,record: ChatSyncRecord) {
+    const json = JSON.stringify(record);
+    if (/"(?:blob:|data:(?:image|video|audio)\/)|X-Amz-Signature=|"(?:apiKey|secretAccessKey|authorization)"\s*:/i.test(json)) {
+        throw new ApiError(400, "聊天不能保存临时地址或密钥");
+    }
+    const saved = await client.query(`INSERT INTO canvas.chat_threads (user_id,project_id,thread_id,record) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (user_id,thread_id) DO UPDATE SET record=EXCLUDED.record WHERE canvas.chat_threads.project_id=EXCLUDED.project_id RETURNING thread_id`, [user, record.projectId, record.id, json]);
+    if (!saved.rowCount) throw new ApiError(409, "会话已属于其他画布");
+    await client.query("DELETE FROM canvas.chat_assets WHERE user_id=$1 AND thread_id=$2", [user, record.id]);
+    const keys = record.thread ? [...chatImageKeys(record.thread)] : [];
+    if (keys.length) {
+        const refs = await client.query(`INSERT INTO canvas.chat_assets (user_id,thread_id,asset_id)
+            SELECT user_id,$2,id FROM canvas.assets WHERE user_id=$1 AND collection='images' AND storage_key=ANY($3) AND object_key IS NOT NULL`,
+        [user, record.id, keys]);
+        if (refs.rowCount !== keys.length) throw new ApiError(422, "聊天附件不可用");
+    }
+}

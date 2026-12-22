@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { seal, unseal } from "./vault.js";
 import { S3Client, GetObjectCommand, PutObjectCommand, CopyObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -72,6 +72,13 @@ export function storage(p: StoredProfile) {
         },
         remove: (key: string) => client.send(new DeleteObjectCommand(object(key))),
         head: (key: string) => client.send(new HeadObjectCommand(object(key))),
+        async digest(key: string, etag: string) {
+            const { Body } = await client.send(new GetObjectCommand({ ...object(key), IfMatch: etag }));
+            if (!Body) throw new ApiError(422, "附件无法读取");
+            const hash = createHash("sha256");
+            for await (const chunk of Body.transformToWebStream()) hash.update(chunk);
+            return hash.digest("hex");
+        },
         async mediaType(key: string, etag: string) {
             const { Body } = await client.send(new GetObjectCommand({ ...object(key), IfMatch: etag }));
             if (!Body) return;
