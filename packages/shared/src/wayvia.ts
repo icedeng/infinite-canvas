@@ -183,6 +183,16 @@ export type AdminOverview = {
     storageConfigured: boolean;
     usage: AccountUsage[];
 };
+export const reportGroups = {
+    day:"日期（UTC）", kind:"生成类型", model:"模型", host:"供应商域名", script:"调用协议", username:"账号",
+};
+export type ReportGroup = keyof typeof reportGroups;
+export type ReportRow = {
+    label:string | null; total:number; accounts:number; outputs:number; completed:number; failed:number;
+    interrupted:number; archive_failed:number; cancelled:number; partial:number; unknown:number; active:number;
+    seconds:number | null; bytes:string | null;
+};
+export type GenerationReport = { at:string; group:ReportGroup; from:string | null; to:string | null; items:ReportRow[] };
 export type AuditEvent = {
     id: string;
     actor: string | null;

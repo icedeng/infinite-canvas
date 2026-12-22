@@ -9,6 +9,7 @@ import { AccountForm } from "@/pages/auth";
 import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
 import { AuditPage, OverviewPage } from "@/pages/admin/overview";
+import { ReportsPage } from "@/pages/admin/reports";
 import { PolicyPage } from "@/pages/admin/policy";
 import { ManagedChannelsPage } from "@/pages/admin/channels";
 import { DutyPage, TasksPage } from "@/pages/admin/tasks";
@@ -29,7 +30,7 @@ const adminPage = location.pathname === "/admin" || location.pathname.startsWith
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const workPage = location.pathname==="/works";
 const sections = {
-    overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "分组与配额",
+    overview: "概览与用量", reports: "趋势与汇总", users: "用户与邀请", security: "账号安全", quotas: "分组与配额",
     tasks: "任务与结果", channels: "个人渠道", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
     site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计",
 };
@@ -165,6 +166,7 @@ function Wayvia() {
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
                     : section === "channels" ? <ManagedChannelsPage />
+                    : section === "reports" ? <ReportsPage />
                     : section === "site" ? <SitePage />
                     : section === "operations" ? <OperationsPage />
                     : section === "plugins" ? <PluginsPage />

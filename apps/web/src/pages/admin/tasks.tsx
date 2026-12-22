@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { reviewStates, taskKinds as types, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
+import { cloudScriptLabels, reviewStates, taskKinds as types, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
@@ -118,6 +118,12 @@ function QueueControl() {
     </details>;
 }
 
+function localTime(value:string | null) {
+    if (!value?.endsWith("Z") || !Number.isFinite(Date.parse(value))) return value ?? "";
+    const time = new Date(value);
+    return new Date(time.getTime()-time.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+
 function TaskList() {
     const params = new URLSearchParams(location.search);
     const [page, setPage] = useState<Page>();
@@ -160,15 +166,18 @@ function TaskList() {
                 <label key={name} className={`grid gap-1.5 text-sm ${name === "id" ? "col-span-2" : ""}`}>{title}
                     <Input name={name} className="h-11" defaultValue={params.get(name) ?? ""} placeholder={`完整${title}`} />
                 </label>)}
-            {Object.entries({ kind: types, status: states }).map(([name, values]) =>
-                <label key={name} className="grid gap-1.5 text-sm">{name === "kind" ? "生成类型" : "任务状态"}
-                    <select name={name} defaultValue={params.get(name) ?? ""} className="h-11 rounded-md border bg-background px-2">
+            <label className="grid min-w-0 gap-1.5 text-sm">供应商域名
+                <Input name="host" className="h-11" defaultValue={params.get("host") ?? ""} placeholder="完整域名" />
+            </label>
+            {Object.entries({ script:cloudScriptLabels,kind: types, status: states }).map(([name, values]) =>
+                <label key={name} className="grid min-w-0 gap-1.5 text-sm">{name === "kind" ? "生成类型" : name==="script" ? "调用协议" : "任务状态"}
+                    <select name={name} defaultValue={params.get(name) ?? ""} className="h-11 min-w-0 rounded-md border bg-background px-2">
                         <option value="">全部</option>
                         {Object.entries(values).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
                     </select>
                 </label>)}
             {["from", "to"].map(name => <label key={name} className="grid min-w-0 gap-1.5 text-sm">{name === "from" ? "起始时间" : "截止时间（不含）"}
-                <Input type="datetime-local" name={name} defaultValue={params.get(name) ?? ""} className="h-11 min-w-0" />
+                <Input type="datetime-local" name={name} defaultValue={localTime(params.get(name))} className="h-11 min-w-0" />
             </label>)}
             <div className="col-span-2 flex gap-2">
                 <Button className="h-11" disabled={pending}><Search />查询</Button>

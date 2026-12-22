@@ -54,6 +54,7 @@ tasks.get("/", async (req, res) => {
     await admin(req);
     const query = z.object({
         id: uuid.optional(), username: z.string().optional(), model: z.string().optional(), kind: z.string().optional(),
+        host:z.string().optional(),script:z.string().optional(),
         status: z.string().optional(), from: z.string().datetime().optional(), to: z.string().datetime().optional(),
         before: uuid.optional(), count: z.coerce.number().int().positive(),
     }).strict().parse(req.query);
@@ -65,8 +66,9 @@ tasks.get("/", async (req, res) => {
         AND ($5::text IS NULL OR t.status=$5) AND ($6::timestamptz IS NULL OR t.created_at >= $6)
         AND ($7::timestamptz IS NULL OR t.created_at < $7)
         AND ($8::uuid IS NULL OR (t.created_at,t.id) < (SELECT created_at,id FROM canvas.generation_tasks WHERE id=$8))
+        AND ($10::text IS NULL OR t.provider_host=$10) AND ($11::text IS NULL OR t.script_id=$11)
         ORDER BY t.created_at DESC,t.id DESC LIMIT $9`,
-    [query.id,query.username,query.model,query.kind,query.status,query.from,query.to,query.before,query.count + 1]);
+    [query.id,query.username,query.model,query.kind,query.status,query.from,query.to,query.before,query.count + 1,query.host,query.script]);
     res.json({ items: rows.slice(0, query.count), next: rows.length > query.count ? rows[query.count - 1].id : null });
 });
 

@@ -8,6 +8,7 @@ import { canvasApi, CanvasApiError, errorMessage } from "@/lib/canvas-api";
 const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
+    "report.export":"导出脱敏汇总",
     "staging.preview":"预演暂存清理", "staging.removed":"移除暂存副本", "staging.stopped":"停止暂存清理",
     ops:"设为运维", reviewer:"设为内容审核员", member:"恢复普通用户",
     "channel.pause": "暂停个人渠道", "channel.resume": "恢复个人渠道",
@@ -68,7 +69,10 @@ export function OverviewPage() {
             <p className="mb-9 text-sm">{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}
                 <a className="ml-3 underline underline-offset-4" href="/admin/storage">管理存储</a>
                 <a className="ml-3 underline underline-offset-4" href="/admin/operations">运行状态、告警与备份</a></p>
-            <h2 className="text-lg font-semibold">全站生成任务</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">全站生成任务</h2>
+                <a href="/admin/reports" className="text-sm underline underline-offset-4">查看趋势与汇总</a>
+            </div>
             <div className="mb-8 mt-3 flex flex-wrap gap-2">
                 {Object.entries(taskStates).map(([status,label]) => <Button asChild variant="outline" key={status}>
                     <a href={`/admin/tasks?status=${status}`}>{label} <span className="tabular-nums">{data.tasks[status] ?? 0}</span></a>
