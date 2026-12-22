@@ -11,7 +11,7 @@ import { UsersPage } from "@/pages/admin/users";
 import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { PolicyPage } from "@/pages/admin/policy";
 import { ManagedChannelsPage } from "@/pages/admin/channels";
-import { TasksPage } from "@/pages/admin/tasks";
+import { DutyPage, TasksPage } from "@/pages/admin/tasks";
 import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { SitePage, SiteNotice } from "@/pages/admin/site";
@@ -130,6 +130,7 @@ function Wayvia() {
             <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
             <div className="ml-auto flex items-center gap-1 sm:min-w-0">
                 {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/users"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
+                {account && account.duty!=="member" && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/duty"}>{adminPage ? "我的画布" : account.duty==="ops" ? "故障记录" : "审核任务"}</a></Button>}
                 <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
                 {account && <>
                     <Button variant="ghost" asChild><a href="/notices" aria-label={`站内通知，${site?.unread ?? 0} 条未读`}><Bell />{site?.unread || null}</a></Button>
@@ -147,6 +148,7 @@ function Wayvia() {
             : location.pathname === "/history" ? <MediaHistory />
             : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
+            : section==="duty" && account.duty!=="member" ? <DutyPage duty={account.duty} />
             : account.admin ? <>
                 <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">
                     {Object.entries(sections).map(([id, title]) => <Button key={id} asChild variant="ghost" className="h-12 shrink-0 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href={`/admin/${id}`} aria-current={section === id ? "page" : undefined}>{title}</a></Button>)}

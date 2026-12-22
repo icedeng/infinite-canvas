@@ -56,9 +56,10 @@ export type SecurityPolicy = {
     version:number; settings:SecuritySettings; defaults:{ invite:number;reset:number;session:number };
     sessions:number; invitations:number;
 };
-export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote"]);
+export const duties = { member:"普通用户",ops:"运维",reviewer:"内容审核员" };
+export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote","ops","reviewer","member"]);
 export type UserAction = z.infer<typeof userAction>;
-export type WayviaAccount = { id: string; username: string; admin: boolean };
+export type WayviaAccount = { id: string; username: string; admin: boolean; duty:keyof typeof duties };
 export const siteModes = {
     normal: "正常开放", paused: "暂停生成", prepare: "准备只读维护", readonly: "只读维护",
 } as const;
@@ -192,8 +193,10 @@ export type GenerationSummary = {
 export const reviewStates = { pending:"待复核", verified:"已核实", restricted:"已限制展示" };
 export type GenerationOutput = {
     id: string; ordinal: number; mime: string | null; bytes: string | null;
-    review: { state:keyof typeof reviewStates; version:number; reason:string; actor:string; at:string } | null;
+    review: { state:keyof typeof reviewStates; version:number; reason:string; actor:string; at:string; reviewer:string|null } | null;
 };
+export type AssignedOutput = Pick<GenerationOutput,"id"|"ordinal"|"mime"|"bytes"> & { taskId:string; at:string };
+export type FaultSummary = Pick<GenerationSummary,"id"|"requestId"|"kind"|"status"|"createdAt">;
 export type GenerationDetail = GenerationSummary & {
     outputs: GenerationOutput[]; suspended: boolean; requested:number|null; received:number|null;
 };

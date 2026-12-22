@@ -29,7 +29,7 @@ auth.post("/login", async (req, res) => {
     const current = await transaction(async client => {
         // 校验密码期间可能发生停用或重置，写入会话前再次核对。
         const { rows } = await client.query(`UPDATE canvas.users SET last_login = now()
-            WHERE id = $1 AND status = 'active' AND password_hash = $2 RETURNING id, username, admin`, [user.id, user.password_hash]);
+            WHERE id = $1 AND status = 'active' AND password_hash = $2 RETURNING id, username, admin, duty`, [user.id, user.password_hash]);
         if (!rows.length) throw denied;
         const { session } = await effectiveSecurity(client);
         await client.query("DELETE FROM canvas.login_attempts WHERE identity=$1",[identity]);

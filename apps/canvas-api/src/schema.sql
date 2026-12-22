@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS canvas.users (
     CHECK (NOT admin OR status <> 'pending')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_name ON canvas.users (lower(username));
+ALTER TABLE canvas.users ADD COLUMN IF NOT EXISTS duty text NOT NULL DEFAULT 'member'
+    CHECK (duty IN ('member','ops','reviewer') AND (NOT admin OR duty='member'));
+ALTER TABLE canvas.users ADD COLUMN IF NOT EXISTS duty_version uuid NOT NULL DEFAULT gen_random_uuid();
 CREATE TABLE IF NOT EXISTS canvas.invitations (
     digest text PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES canvas.users,
@@ -209,6 +212,14 @@ CREATE TABLE IF NOT EXISTS canvas.output_reviews (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(output_id,version)
 );
+ALTER TABLE canvas.output_reviews ADD COLUMN IF NOT EXISTS reviewer_id uuid REFERENCES canvas.users;
+ALTER TABLE canvas.output_reviews ADD COLUMN IF NOT EXISTS duty_version uuid;
+CREATE INDEX IF NOT EXISTS reviewer_outputs ON canvas.output_reviews(reviewer_id,created_at DESC) WHERE reviewer_id IS NOT NULL;
+CREATE OR REPLACE VIEW canvas.assigned_outputs AS
+    SELECT r.output_id,r.reviewer_id,r.created_at FROM canvas.output_reviews r
+    JOIN canvas.users u ON u.id=r.reviewer_id AND u.duty_version=r.duty_version
+    WHERE u.duty='reviewer' AND u.status='active' AND r.state='pending'
+    AND NOT EXISTS (SELECT 1 FROM canvas.output_reviews newer WHERE newer.output_id=r.output_id AND newer.version>r.version);
 CREATE TABLE IF NOT EXISTS canvas.chat_threads (
     user_id uuid NOT NULL,
     project_id text NOT NULL,

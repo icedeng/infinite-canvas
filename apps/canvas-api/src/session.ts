@@ -22,7 +22,7 @@ export function setSession(res: Response, value?: string, seconds = config.CANVA
 }
 
 export async function account(req: Request, client?: PoolClient): Promise<WayviaAccount> {
-    const { rows } = await (client ?? db).query<WayviaAccount>(`SELECT u.id, u.username, u.admin
+    const { rows } = await (client ?? db).query<WayviaAccount>(`SELECT u.id, u.username, u.admin, u.duty
         FROM canvas.sessions s JOIN canvas.users u ON u.id = s.user_id
         WHERE s.digest = $1 AND s.expires_at > now() AND u.status = 'active'
         ${client ? 'FOR UPDATE OF u, s' : ''}`, [sessionId(req)]);

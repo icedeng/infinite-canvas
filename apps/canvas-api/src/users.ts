@@ -10,7 +10,7 @@ import { admin, ApiError, digest, recheck, sessionId, token } from "./session.js
 export const users = Router();
 users.get("/", async (req, res) => {
     await admin(req);
-    const { rows } = await db.query<ManagedUser>(`SELECT u.id, u.username, u.admin, u.status, u.last_login AS "lastLogin",
+    const { rows } = await db.query<ManagedUser>(`SELECT u.id, u.username, u.admin, u.duty, u.status, u.last_login AS "lastLogin",
         (SELECT count(*)::int FROM canvas.sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS sessions,
         i.expires_at AS "linkExpires"
         FROM canvas.users u LEFT JOIN canvas.invitations i ON i.user_id = u.id AND i.revoked_at IS NULL AND i.used_at IS NULL
@@ -60,10 +60,10 @@ users.post("/:id/actions", async (req, res) => {
         await client.query("LOCK TABLE canvas.users IN SHARE ROW EXCLUSIVE MODE");
         const actor = await admin(req, client);
         if (actor.id !== user.id) throw new ApiError(401, "请重新登录");
-        const { rows: [target] } = await client.query("SELECT status, admin FROM canvas.users WHERE id = $1 FOR UPDATE", [id]);
+        const { rows: [target] } = await client.query("SELECT status, admin, duty FROM canvas.users WHERE id = $1 FOR UPDATE", [id]);
         if (!target) throw new ApiError(404, "账号不存在");
         const allowed = target.status === "pending" ? ["invite", "revoke"] : target.status === "disabled" ? ["enable"]
-            : ["reset", "revoke", "logout", "disable", target.admin ? "demote" : "promote"];
+            : ["reset", "revoke", "logout", "disable", ...(target.admin ? ["demote"] : ["promote","member","ops","reviewer"].filter(role => role!==target.duty))];
         if (!allowed.includes(action)) throw new ApiError(409, "账号状态已变化，请刷新列表");
         let link: AccountLink | undefined;
         if (session) {
@@ -78,7 +78,7 @@ users.post("/:id/actions", async (req, res) => {
         } else {
             if (action !== "logout") await revoke(client, id);
             if (action === "enable" || action === "disable") {
-                await client.query("UPDATE canvas.users SET status = $2 WHERE id = $1", [id, action === "enable" ? "active" : "disabled"]);
+                await client.query("UPDATE canvas.users SET status = $2,duty_version=gen_random_uuid() WHERE id = $1", [id, action === "enable" ? "active" : "disabled"]);
                 if (action === "disable") {
                     await client.query(`WITH stopped AS (
                         UPDATE canvas.media_jobs j SET suspended=true,lease=NULL,lease_until=NULL,updated_at=now()
@@ -88,7 +88,9 @@ users.post("/:id/actions", async (req, res) => {
                         WHERE id IN (SELECT task_id FROM stopped) AND status='queued'`, [id]);
                 }
             } else if (action === "promote" || action === "demote") {
-                await client.query("UPDATE canvas.users SET admin = $2 WHERE id = $1", [id, action === "promote"]);
+                await client.query("UPDATE canvas.users SET admin=$2,duty='member',duty_version=gen_random_uuid() WHERE id=$1", [id, action === "promote"]);
+            } else if (action==="member" || action==="ops" || action==="reviewer") {
+                await client.query("UPDATE canvas.users SET duty=$2,duty_version=gen_random_uuid() WHERE id=$1",[id,action]);
             }
             if (action !== "revoke") await client.query("DELETE FROM canvas.sessions WHERE user_id = $1", [id]);
         }

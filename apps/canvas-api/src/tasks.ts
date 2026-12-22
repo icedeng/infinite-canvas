@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { reviewStates } from "@infinite-canvas/shared/wayvia";
+import { accountName, reviewStates } from "@infinite-canvas/shared/wayvia";
 import { notifyMember } from "./site.js";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
@@ -30,21 +30,43 @@ tasks.get("/", async (req, res) => {
     res.json({ items: rows.slice(0, query.count), next: rows.length > query.count ? rows[query.count - 1].id : null });
 });
 
+tasks.get("/duty",async (req,res) => {
+    const user = await account(req);
+    if (user.duty==="member") throw new ApiError(403,"当前账号未获运维或审核权限");
+    const { count,offset } = z.object({
+        count:z.coerce.number().int().positive(),offset:z.coerce.number().int().nonnegative(),
+    }).strict().parse(req.query);
+    const { rows } = user.duty==="ops"
+        ? await db.query(`SELECT id,request_id AS "requestId",kind,status,created_at AS "createdAt" FROM canvas.generation_tasks
+            WHERE status IN ('unknown','archive_failed','partial','failed','interrupted')
+            ORDER BY created_at DESC,id DESC LIMIT $1 OFFSET $2`,[count+1,offset])
+        : await db.query(`SELECT o.id,o.ordinal,o.task_id AS "taskId",r.created_at AS at,a.mime,a.bytes
+            FROM canvas.assigned_outputs r JOIN canvas.task_outputs o ON o.id=r.output_id
+            LEFT JOIN canvas.assets a ON a.id=o.asset_id AND a.user_id=o.user_id
+            WHERE r.reviewer_id=$3 ORDER BY r.created_at DESC,o.id DESC LIMIT $1 OFFSET $2`,[count+1,offset,user.id]);
+    res.json({ items:rows.slice(0,count),more:rows.length>count });
+});
+
 async function inspect(req: Request, res: Response, outputId?: string) {
-    const actor = await account(req);
     const id = uuid.parse(req.params.id);
     const action = outputId ? "task.preview" : "task.detail";
     const result = await transaction(async client => {
         const current = await account(req, client);
+        const assigned = !current.admin && current.duty==="reviewer" && outputId && (await client.query(
+            `SELECT 1 FROM canvas.assigned_outputs r JOIN canvas.task_outputs o ON o.id=r.output_id
+            WHERE r.reviewer_id=$1 AND r.output_id=$2 AND o.task_id=$3`,[current.id,outputId,id])).rowCount;
+        const allowed = current.admin || !!assigned;
         const { rows: [task] } = await client.query(`SELECT ${columns},t.user_id,
             coalesce(j.suspended,false) AS suspended,
             CASE WHEN j.task_id IS NOT NULL THEN coalesce((j.input->'options'->>'count')::double precision,1) END AS requested,
             jsonb_array_length(j.sources) AS received
             FROM canvas.generation_tasks t LEFT JOIN canvas.media_jobs j ON j.task_id=t.id
-            JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, current.admin]);
+            JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, allowed]);
         const outputs = task ? (await client.query(`SELECT o.id, o.ordinal, a.mime, a.bytes,
-            (SELECT json_build_object('version',r.version,'state',r.state,'reason',r.reason,'at',r.created_at,'actor',u.username)
+            (SELECT json_build_object('version',r.version,'state',r.state,'reason',r.reason,'at',r.created_at,'actor',u.username,
+                'reviewer',reviewer.username)
                 FROM canvas.output_reviews r JOIN canvas.users u ON u.id=r.actor_id
+                LEFT JOIN canvas.users reviewer ON reviewer.id=r.reviewer_id AND reviewer.duty_version=r.duty_version
                 WHERE r.output_id=o.id ORDER BY r.version DESC LIMIT 1) AS review,
             CASE WHEN o.id=$3 THEN o.body END AS body,
             CASE WHEN o.id=$3 THEN a.profile_id END AS profile,
@@ -53,8 +75,8 @@ async function inspect(req: Request, res: Response, outputId?: string) {
             WHERE o.task_id=$1 AND o.user_id=$2 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.ordinal`, [id,task.user_id,outputId])).rows : [];
         const permitted = !!task && (!outputId || outputs.length === 1);
         await client.query(`INSERT INTO canvas.audit_logs (actor_id,action,subject_id,resource_id,output_id,request_id)
-            VALUES ($1,$2,$3,$4,$5,$6)`, [actor.id, permitted ? action : `${action}.denied`, task?.user_id, id, outputId, res.locals.requestId]);
-        if (!current.admin) return { error: new ApiError(403, "需要管理员权限") };
+            VALUES ($1,$2,$3,$4,$5,$6)`, [current.id, permitted ? action : `${action}.denied`, task?.user_id, id, outputId, res.locals.requestId]);
+        if (!allowed) return { error: new ApiError(403, "没有查看此任务或结果的权限") };
         if (!permitted) return { error: new ApiError(404, "任务或输出不存在") };
         const { user_id, ...detail } = task;
         return { detail, outputs };
@@ -81,13 +103,18 @@ tasks.post("/:id/outputs/:outputId/preview", async (req, res) => {
 tasks.post("/:id/outputs/:outputId/review",async (req,res) => {
     const id = uuid.parse(req.params.id);
     const outputId = uuid.parse(req.params.outputId);
-    const { password,reason,state,version } = z.object({
+    const { password,reason,state,version,reviewer } = z.object({
         password:z.string().min(1),reason:z.string().trim().min(1),
+        reviewer:accountName.optional(),
         state:z.enum(["pending","verified","restricted"]),version:z.number().int().nonnegative(),
     }).strict().parse(req.body);
     await recheck(req,password);
+    if (reviewer && state!=="pending") throw new ApiError(400,"仅待复核的结果可以指派");
     const owner = await transaction(async client => {
         const actor = await admin(req,client);
+        const assignee = reviewer && (await client.query(`SELECT id,duty_version FROM canvas.users
+            WHERE lower(username)=lower($1) AND status='active' AND duty='reviewer' FOR SHARE`,[reviewer])).rows[0];
+        if (reviewer && !assignee) throw new ApiError(409,"请填写已启用的内容审核员登录名");
         const { rows:[output] } = await client.query(`SELECT o.user_id,o.asset_id,o.ordinal,t.model,t.created_at
             FROM canvas.task_outputs o JOIN canvas.generation_tasks t ON o.task_id=t.id
             WHERE o.task_id=$1 AND o.id=$2 FOR UPDATE OF o`,[id,outputId]);
@@ -97,8 +124,8 @@ tasks.post("/:id/outputs/:outputId/review",async (req,res) => {
             WHERE output_id=$1 ORDER BY version DESC LIMIT 1`,[outputId]);
         if ((prior?.version ?? 0)!==version) throw new ApiError(409,"复核记录已变化，请刷新后重试");
         if (prior?.state==="restricted" && state==="pending") throw new ApiError(409,"解除展示限制前请先核实结果");
-        await client.query(`INSERT INTO canvas.output_reviews(output_id,version,state,actor_id,reason)
-            VALUES ($1,$2,$3,$4,$5)`,[outputId,version+1,state,actor.id,reason]);
+        await client.query(`INSERT INTO canvas.output_reviews(output_id,version,state,actor_id,reason,reviewer_id,duty_version)
+            VALUES ($1,$2,$3,$4,$5,$6,$7)`,[outputId,version+1,state,actor.id,reason,assignee?.id,assignee?.duty_version]);
         if (state!==prior?.state) {
             const message = `${output.model}（${output.created_at.toISOString()}）的结果 ${output.ordinal+1} 已更新为「${reviewStates[state]}」${prior?.state==="restricted" ? "，已解除访问限制" : ""}。`;
             await client.query("INSERT INTO canvas.notices(user_id,topic,message,media) VALUES ($1,'review',$2,$3)",[output.user_id,message,!!output.asset_id]);

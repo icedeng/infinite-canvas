@@ -3,7 +3,7 @@ import { Check, ChevronRight, Copy, RefreshCw, Search, ShieldCheck, UserPlus } f
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
-import type { AccountLink, ManagedSession, ManagedUser, UserAction, WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { duties, type AccountLink, type ManagedSession, type ManagedUser, type UserAction, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const labels = { pending: "待激活", active: "已启用", disabled: "已禁用" };
@@ -16,6 +16,9 @@ const actions: Record<UserAction, [string, string]> = {
     logout: ["全端下线", "所有会话立即失效，用户需要重新登录。"],
     promote: ["授予管理员权限", "该用户将能管理全站账号、查看所有生成任务和结果。原有会话和链接将失效。"],
     demote: ["撤销管理员权限", "该用户将恢复为普通用户，原有会话和链接立即失效。"],
+    reviewer: ["设为内容审核员", "仅可查看管理员逐项指派的生成结果。原有职责、会话和重置链接立即失效。"],
+    ops: ["设为运维", "仅可查看故障任务标识、请求标识、类型、状态和时间。原有职责、会话和重置链接立即失效。"],
+    member: ["恢复普通用户", "撤销专职访问权限，已指派的结果不再授权。原有会话和重置链接立即失效。"],
 };
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const endpoint = "/admin/users";
@@ -26,6 +29,9 @@ function available(user: ManagedUser) {
     if (user.status === "pending") options.push("invite");
     else {
         options.push("reset", user.admin ? "demote" : "promote", "disable");
+        if (!user.admin) for (const duty of ["member","ops","reviewer"] as const) {
+            if (user.duty!==duty) options.push(duty);
+        }
         if (user.sessions) options.push("logout");
     }
     if (user.linkExpires && Date.parse(user.linkExpires) > Date.now()) options.push("revoke");
@@ -78,7 +84,7 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
             </tr></thead>
             <tbody>{visible.map(user => <tr key={user.id} className="border-b hover:bg-muted/30">
                 <td className="py-4 pl-3 pr-2"><div className="truncate font-medium" title={user.username}>{user.username}</div>
-                    <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{user.admin && <ShieldCheck className="size-3.5" />}{user.admin ? "管理员" : "普通用户"}</div>
+                    <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{user.admin && <ShieldCheck className="size-3.5" />}{user.admin ? "管理员" : duties[user.duty]}</div>
                 </td>
                 <td>{labels[user.status]}</td><td className="hidden md:table-cell">{user.sessions}</td>
                 <td className="hidden sm:table-cell">{user.lastLogin ? date(user.lastLogin) : "尚未登录"}</td>

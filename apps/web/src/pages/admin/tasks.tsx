@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { reviewStates, taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
+import { reviewStates, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const types = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
@@ -274,13 +274,52 @@ function Results({ data }: { data:GenerationDetail }) {
     return items;
 }
 
-function Output({ taskId, output }: { taskId: string; output: GenerationOutput }) {
+export function DutyPage({ duty }:{ duty:"ops"|"reviewer" }) {
+    const [items,setItems] = useState<(AssignedOutput|FaultSummary)[]>([]);
+    const [more,setMore] = useState(false);
+    const [pending,setPending] = useState(false);
+    const [error,setError] = useState("");
+    async function load(offset:number) {
+        setPending(true);
+        setError("");
+        try {
+            const page = await canvasApi<{items:typeof items;more:boolean}>(`/admin/tasks/duty?count=20&offset=${offset}`);
+            setItems(current => offset ? current.concat(page.items.filter(item => !current.some(row => row.id===item.id))) : page.items);
+            setMore(page.more);
+        } catch (reason) { setError(errorMessage(reason)); setItems([]); setMore(false); }
+        finally { setPending(false); }
+    }
+    useEffect(() => { void load(0); },[]);
+    return <main className={layout}>
+        <div className="flex items-center justify-between">
+            <h1 className="text-2xl font-semibold">{duty==="ops" ? "故障记录" : "指派给我的结果"}</h1>
+            <Button variant="outline" disabled={pending} onClick={() => void load(0)}>刷新</Button>
+        </div>
+        <p className="my-4 text-sm text-muted-foreground">{duty==="ops" ? "按任务创建时间排序。联系管理员时请提供请求 ID。" : "仅可查看当前指派的结果。预览会记录在操作审计中，处理结论由管理员提交。"}</p>
+        {items.map(item => "taskId" in item
+            ? <div key={item.id} className="mt-6">
+                <p className="break-all text-sm text-muted-foreground">{date(item.at)} 指派 · 任务 {item.taskId}</p>
+                <Output taskId={item.taskId} output={{ ...item,review:null }} readOnly />
+            </div>
+            : <section key={item.id} className="border-t py-4">
+                <h2>{types[item.kind]} · {states[item.status]} · {date(item.createdAt)}</h2>
+                <p className="mt-2 break-all text-sm leading-6 text-muted-foreground">任务 ID · {item.id}<br />请求 ID · {item.requestId}</p>
+            </section>)}
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {!pending && !error && !items.length && <p className="mt-6">暂无记录</p>}
+        {more && <Button variant="outline" disabled={pending} onClick={() => void load(items.length)}>加载更多</Button>}
+    </main>;
+}
+
+function Output({ taskId, output,readOnly }: { taskId: string; output: GenerationOutput;readOnly?:boolean }) {
+    const [state,setState] = useState(output.review?.state ?? "pending");
     const [content, setContent] = useState<{ text?: string; url?: string }>();
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     async function review(event:FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
+        if (!String(fields.get("reviewer") ?? "").trim()) fields.delete("reviewer");
         setPending(true);
         try {
             await canvasApi(`/admin/tasks/${taskId}/outputs/${output.id}/review`,{
@@ -302,23 +341,27 @@ function Output({ taskId, output }: { taskId: string; output: GenerationOutput }
             <h3>结果 {output.ordinal + 1} · {output.mime ?? "文本"} {output.bytes && `· ${Number(output.bytes).toLocaleString()} 字节`}</h3>
             <Button variant="outline" className="h-11" disabled={pending} onClick={() => void preview()}><Eye />{pending ? "正在授权…" : content ? "重新获取" : "查看结果"}</Button>
         </div>
-        <details className="mt-3 text-sm">
+        {!readOnly && <details className="mt-3 text-sm">
             <summary className="cursor-pointer py-2">{output.review ? `${reviewStates[output.review.state]} · ${output.review.actor} · ${date(output.review.at)}` : "复核此项结果"}</summary>
             {output.review && <p className="break-words">{output.review.reason}</p>}
+            {output.review?.reviewer && <p className="mt-2 break-words">当前审核员 · {output.review.reviewer}</p>}
             <p className="my-3 leading-6 text-muted-foreground">{output.mime
                 ? "限制后用户无法新获取此原件的预览、导出或参考图授权。已有短期链接仍可使用至到期。选择已核实可解除限制。"
                 : "复核只记录处理结论，已写入画布或对话的文本保留。"}</p>
             <form className="flex flex-wrap items-center gap-3" onSubmit={review}>
-                <select name="state" className="h-10 rounded-md border bg-background px-3" defaultValue={output.review?.state ?? "pending"} aria-label="复核结论">
+                <select name="state" className="h-10 rounded-md border bg-background px-3" value={state} onChange={event => setState(event.target.value as keyof typeof reviewStates)} aria-label="复核结论">
                     {output.review?.state!=="restricted" && <option value="pending">待复核</option>}
                     <option value="verified">已核实</option>
                     {output.mime && <option value="restricted">限制展示</option>}
                 </select>
+                {state==="pending" && <label className="grid w-full gap-2">指定内容审核员可只读预览此项，留空撤回授权
+                    <Input name="reviewer" placeholder="审核员完整登录名（可选）" defaultValue={output.review?.reviewer ?? ""} />
+                </label>}
                 <Input className="min-w-40 flex-1" name="reason" required aria-label="复核原因" placeholder="复核原因，仅管理员可见" />
                 <Input className="w-auto" name="password" type="password" autoComplete="current-password" required aria-label="管理员密码" placeholder="管理员密码" />
                 <Button disabled={pending}>确认复核</Button>
             </form>
-        </details>
+        </details>}
         {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
         {content?.text !== undefined && <pre className="mt-4 whitespace-pre-wrap break-words font-sans leading-7">{content.text}</pre>}
         {content?.url && <div className="mt-4">
