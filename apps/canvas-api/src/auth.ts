@@ -19,7 +19,10 @@ auth.post("/login", async (req, res) => {
         WHERE lower(username) = lower($1) AND status = 'active'`, [input.username]);
     const valid = await verify(user?.password_hash ?? anonymousHash, input.password);
     const denied = new ApiError(401, "账号或密码错误，或账号不可用");
-    if (!user || !valid) throw denied;
+    if (!user || !valid) {
+        await db.query(`INSERT INTO canvas.audit_logs (action,subject_id,request_id) VALUES ('login.denied',$1,$2)`,[user?.id,res.locals.requestId]);
+        throw denied;
+    }
     const secret = token();
     const current = await transaction(async client => {
         // 校验密码期间可能发生停用或重置，写入会话前再次核对。

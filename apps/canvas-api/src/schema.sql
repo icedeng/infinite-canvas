@@ -238,3 +238,16 @@ CREATE TABLE IF NOT EXISTS canvas.work_assets (
     FOREIGN KEY (user_id,work_id) REFERENCES canvas.works(user_id,work_id),
     FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
 );
+ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS resource_key text;
+CREATE INDEX IF NOT EXISTS audit_request ON canvas.audit_logs(request_id);
+CREATE INDEX IF NOT EXISTS tasks_by_asset ON canvas.task_outputs(user_id,asset_id) WHERE asset_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS inputs_by_asset ON canvas.media_inputs(user_id,asset_id);
+CREATE INDEX IF NOT EXISTS chats_by_asset ON canvas.chat_assets(user_id,asset_id);
+CREATE INDEX IF NOT EXISTS works_by_asset ON canvas.work_assets(user_id,asset_id);
+CREATE OR REPLACE VIEW canvas.asset_links AS
+    SELECT user_id,asset_id,'canvas' AS kind,project_id AS ref FROM canvas.project_assets
+    UNION ALL SELECT user_id,asset_id,'chat',thread_id FROM canvas.chat_assets
+    UNION ALL SELECT user_id,asset_id,'library','library' FROM canvas.library_assets
+    UNION ALL SELECT user_id,asset_id,'work',work_id FROM canvas.work_assets
+    UNION ALL SELECT user_id,asset_id,'input',task_id::text FROM canvas.media_inputs
+    UNION ALL SELECT user_id,asset_id,'output',task_id::text FROM canvas.task_outputs WHERE asset_id IS NOT NULL;

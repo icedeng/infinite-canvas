@@ -160,6 +160,7 @@ function TaskDetail({ id }: { id: string }) {
                 </div>)}
             </dl>
             {data.problem && <p className="mb-5 text-destructive">{data.problem}</p>}
+            <a className="mb-5 inline-block text-sm underline underline-offset-4" href={`/admin/audit?resourceId=${id}`}>查看详情、预览和处置记录</a>
             {(cancel || resume) && <form className="mb-6 flex flex-wrap items-center gap-3 border-b pb-5" onSubmit={control}>
                 <p className="w-full text-sm text-muted-foreground">{cancel && "取消将停止本地处理，已提交的任务仍可能计费。"}{resume && "恢复只会查询原任务或补归档，不会重复生成。"}</p>
                 <Input className="w-auto" name="password" type="password" placeholder="管理员密码" aria-label="管理员密码" required autoComplete="current-password" />

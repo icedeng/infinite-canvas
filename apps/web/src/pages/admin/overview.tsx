@@ -8,6 +8,9 @@ import { canvasApi, CanvasApiError, errorMessage } from "@/lib/canvas-api";
 const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
+    "login.denied": "登录失败","admin.denied": "拒绝管理访问","recheck.denied": "管理员密码验证失败",
+    "asset.check.ready": "原件信息匹配","asset.check.missing": "未找到原件","asset.check.mismatch": "原件信息不匹配",
+    "project.delete": "移入画布回收站","project.restore": "恢复画布",
     "policy.save": "更新模型访问策略",
     "queue.accept.pause": "接收任务并暂停领取", "queue.closed.pause": "暂停接收和领取任务",
     "queue.accept.resume": "接收并调度任务", "queue.closed.resume": "停止接收并调度已有任务",
@@ -99,6 +102,10 @@ export function AuditPage() {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         const params = new URLSearchParams({ username: String(fields.get("username")).trim(), action: String(fields.get("action")) });
+        for (const key of ["requestId","resourceId"]) {
+            const value = String(fields.get(key)).trim();
+            if (value) params.set(key,value);
+        }
         history.replaceState(null, "", `?${params}`);
         setEvents([]);
         setNext(null);
@@ -108,6 +115,8 @@ export function AuditPage() {
         <h1 className="text-2xl font-semibold tracking-tight">操作审计</h1>
         <form onSubmit={search} className="my-6 flex flex-wrap gap-2">
             <Input name="username" type="search" aria-label="操作人或目标账号" className="h-11 min-w-40 flex-1 sm:max-w-xs" defaultValue={filters.get("username") ?? ""} placeholder="操作人或目标账号全名" />
+            <Input name="requestId" type="search" aria-label="请求 ID" className="h-11 min-w-40 flex-1" defaultValue={filters.get("requestId") ?? ""} placeholder="请求 ID" />
+            <Input name="resourceId" type="search" aria-label="资源或输出 ID" className="h-11 min-w-40 flex-1" defaultValue={filters.get("resourceId") ?? ""} placeholder="资源或输出 ID" />
             <select name="action" defaultValue={filters.get("action") ?? ""} aria-label="操作类型" className="h-11 rounded-md border bg-background px-2">
                 <option value="">全部操作</option>
                 {Object.entries(actions).map(([id, title]) => <option key={id} value={id}>{title}</option>)}

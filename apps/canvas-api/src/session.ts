@@ -35,12 +35,18 @@ export async function account(req: Request, client?: PoolClient): Promise<Wayvia
 
 export async function admin(req: Request, client?: PoolClient) {
     const user = await account(req, client);
-    if (!user.admin) throw new ApiError(403, "需要管理员权限");
+    if (!user.admin) {
+        if (!client) await db.query(`INSERT INTO canvas.audit_logs (actor_id,action,request_id) VALUES ($1,'admin.denied',$2)`,[user.id,req.res?.locals.requestId]);
+        throw new ApiError(403, "需要管理员权限");
+    }
     return user;
 }
 
 export async function recheck(req: Request, password: string) {
     const user = await admin(req);
     const { rows: [row] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
-    if (!await verify(row.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
+    if (!await verify(row.password_hash, password)) {
+        await db.query(`INSERT INTO canvas.audit_logs (actor_id,action,request_id) VALUES ($1,'recheck.denied',$2)`,[user.id,req.res?.locals.requestId]);
+        throw new ApiError(403, "管理员密码验证失败");
+    }
 }

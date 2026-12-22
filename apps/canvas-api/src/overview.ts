@@ -35,17 +35,19 @@ overview.get("/overview", async (req, res) => {
 
 overview.get("/audit-logs", async (req, res) => {
     await admin(req);
-    const { before, count, username, action } = z.object({
+    const { before, count, username, action,requestId,resourceId } = z.object({
         before: z.string().regex(/^\d+$/).optional(), count: z.coerce.number().int().positive(),
         username: z.string().trim().optional(), action: z.string().trim().optional(),
+        requestId: z.string().uuid().optional(),resourceId: z.string().trim().optional(),
     }).strict().parse(req.query);
     const { rows } = await db.query(`SELECT a.id, actor.username AS actor, target.username AS subject, a.action,
-            a.resource_id AS "resourceId", a.output_id AS "outputId", a.request_id AS "requestId", a.created_at AS "createdAt"
+            coalesce(a.resource_id::text,a.resource_key) AS "resourceId", a.output_id AS "outputId", a.request_id AS "requestId", a.created_at AS "createdAt"
         FROM canvas.audit_logs a LEFT JOIN canvas.users actor ON a.actor_id = actor.id
         LEFT JOIN canvas.users target ON a.subject_id = target.id
         WHERE ($1::bigint IS NULL OR a.id < $1)
           AND ($2::text IS NULL OR lower(actor.username) = lower($2) OR lower(target.username) = lower($2))
-          AND ($3::text IS NULL OR a.action = $3)
-        ORDER BY a.id DESC LIMIT $4`, [before, username || null, action || null, count + 1]);
+          AND ($3::text IS NULL OR a.action = $3) AND ($5::uuid IS NULL OR a.request_id=$5)
+          AND ($6::text IS NULL OR a.resource_id::text=$6 OR a.resource_key=$6 OR a.output_id::text=$6)
+        ORDER BY a.id DESC LIMIT $4`, [before, username || null, action || null, count + 1,requestId,resourceId || null]);
     res.json({ items: rows.slice(0, count), next: rows.length > count ? rows[count - 1].id : null });
 });

@@ -1,11 +1,10 @@
-import { verify } from "@node-rs/argon2";
 import { Router } from "express";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accountName, userAction, type AccountLink, type ManagedUser } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { audit, db, transaction } from "./db.js";
-import { admin, ApiError, digest, sessionId, token } from "./session.js";
+import { admin, ApiError, digest, recheck, sessionId, token } from "./session.js";
 
 export const users = Router();
 users.get("/", async (req, res) => {
@@ -54,8 +53,7 @@ users.post("/:id/actions", async (req, res) => {
     }).strict().parse(req.body);
     if (session && action !== "logout") throw new ApiError(400, "仅下线操作可指定会话");
     if (!session && id === user.id) throw new ApiError(409, "请由另一名管理员处理当前登录账号");
-    const { rows: [credentials] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
-    if (!await verify(credentials.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
+    await recheck(req,password);
     const result = await transaction(async client => {
         // 管理员互相撤权时串行校验，始终保留有效的操作人。
         await client.query("LOCK TABLE canvas.users IN SHARE ROW EXCLUSIVE MODE");

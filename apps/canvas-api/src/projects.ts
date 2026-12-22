@@ -117,7 +117,9 @@ projects.post("/:id/delete", async (req, res) => {
         const deleted = await client.query(`UPDATE canvas.projects SET deleted_at = now(), revision = revision + 1
             WHERE user_id = $1 AND project_id = $2 AND revision = $3 AND deleted_at IS NULL`, [user.id, id, input.revision]);
         if (!deleted.rowCount) throw conflict();
-        await client.query("DELETE FROM canvas.project_assets WHERE user_id = $1 AND project_id = $2", [user.id, id]);
+        // 回收站继续持有原件引用，恢复时再次核实原件。
+        await client.query(`INSERT INTO canvas.audit_logs (actor_id,subject_id,action,request_id,resource_key)
+            VALUES ($1,$1,'project.delete',$2,$3)`,[user.id,res.locals.requestId,id]);
     });
     res.sendStatus(204);
 });

@@ -11,13 +11,14 @@ import { UsersPage } from "@/pages/admin/users";
 import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { PolicyPage } from "@/pages/admin/policy";
 import { TasksPage } from "@/pages/admin/tasks";
+import { InventoryPage } from "@/pages/admin/inventory";
 import { ProjectsPage } from "@/pages/projects";
 import { MediaHistory } from "@/pages/projects/history";
 import type { CloudEditor } from "@/pages/projects/editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
-const sections = { overview: "概览与用量", users: "用户与邀请", tasks: "任务与结果", policy: "模型访问", storage: "对象存储", audit: "操作审计" };
+const sections = { overview: "概览与用量", users: "用户与邀请", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", audit: "操作审计" };
 const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
@@ -94,7 +95,7 @@ function Wayvia() {
                 </nav>
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
-                    : section === "audit" ? <AuditPage /> : <OverviewPage />}
+                    : section === "inventory" ? <InventoryPage /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
             </>
             : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">需要管理员权限</h1>
                 <a className="mt-3 inline-block underline" href="/canvas">返回我的画布</a></main>)}
