@@ -4,7 +4,7 @@ import { z } from "zod";
 import { accountName, generationKinds, quotaRules, type QuotaUsage, type GenerationKind, type QuotaPolicy, type QuotaRules, type QuotaSettings } from "@infinite-canvas/shared/wayvia";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
-import { checkSite } from "./site.js";
+import { checkSite,notifySite } from "./site.js";
 
 export const quotas = Router();
 
@@ -129,7 +129,7 @@ quotas.post("/admin/quotas",async (req,res) => {
         version:z.number().int(),rules:quotaRules,password:z.string().min(1),target:scope,reason:z.string().trim().min(1),
     }).strict().parse(req.body);
     await recheck(req,password);
-    res.json(await transaction(async client => {
+    const result = await transaction(async client => {
         const actor = await admin(req,client);
         if (target.type==="member") await client.query("SELECT id FROM canvas.users WHERE lower(username)=lower($1) FOR KEY SHARE",[target.username]);
         const { rows:[prior] } = await client.query("SELECT rules FROM canvas.quota_policy WHERE version=$1 FOR UPDATE",[version]);
@@ -171,5 +171,7 @@ quotas.post("/admin/quotas",async (req,res) => {
         await client.query(`INSERT INTO canvas.audit_logs(actor_id,action,resource_key,subject_id,request_id)
             VALUES ($1,'quota.update',$2,$3,$4)`,[actor.id,`quota/${version+1}/${key}`,subject,res.locals.requestId]);
         return settings(client,target.type==="member" ? target.username : undefined);
-    }));
+    });
+    if (target.type==="member") notifySite();
+    res.json(result);
 });

@@ -4,7 +4,11 @@ import type { ModelChannel } from "./channels.js";
 import type { InstalledPlugin } from "./plugins.js";
 
 export type ReviewedPlugin = InstalledPlugin & { pluginApi: number; dependencies: string[]; affected: number };
-export type PluginPolicy = { version: number; records: ReviewedPlugin[]; unavailable: number };
+export type PluginPolicy = {
+    version: number; groupVersion: number; groups: { id: string; name: string }[];
+    members: number; inherited: boolean; defaults: string[]; records: ReviewedPlugin[]; unavailable: number;
+    history: { version: number; actor: string; reason: string; createdAt: string; previous: string[] | null }[];
+};
 
 export const cloudTextScripts = ["openai-text", "openai-chat-text"] as const;
 export const cloudScripts = [...cloudTextScripts, "openai-image", "openai-video", "openai-audio"] as const;

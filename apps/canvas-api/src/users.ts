@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { effectiveSecurity } from "./security.js";
 import { audit, db, transaction } from "./db.js";
 import { admin, ApiError, digest, recheck, sessionId, token } from "./session.js";
+import { notifySite } from "./site.js";
 
 export const users = Router();
 users.get("/", async (req, res) => {
@@ -124,6 +125,7 @@ users.post("/batch",async (req,res) => {
         }
         return {...plan,requestId};
     });
+    if (input.action==="group") notifySite();
     res.json(result);
 });
 

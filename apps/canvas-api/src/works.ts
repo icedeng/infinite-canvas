@@ -59,9 +59,9 @@ works.post("/",async (req,res) => {
         const current = rows[0]?.record ?? null;
         if ("next" in data) {
             if ((data.expected && data.expected.id !== data.next.id) || !canCompareWorkSync(current,data.expected,data.next)) return false;
-            if (current) await requirePlugin(client,data.generation ?? "",work.owner,work.packageName);
+            if (current || data.generation) await requirePlugin(client,id,data.generation ?? "",work.owner,work.packageName);
         } else {
-            await requirePlugin(client,data.generation,work.owner,work.packageName);
+            await requirePlugin(client,id,data.generation,work.owner,work.packageName);
             if (data.create && current) return sameWorkOwner(current.work,work) && current.work.title === work.title;
             if (!data.create && !current) throw new ApiError(404,"独立作品不存在");
             if (current && !sameWorkOwner(current.work,work)) throw new ApiError(409,"不能更换作品所属插件");

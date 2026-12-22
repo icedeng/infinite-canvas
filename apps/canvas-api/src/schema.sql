@@ -406,6 +406,16 @@ CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     enabled text[] NOT NULL DEFAULT '{}'
 );
 INSERT INTO canvas.plugin_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+ALTER TABLE canvas.plugin_policy ADD COLUMN IF NOT EXISTS overrides jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS canvas.plugin_events (
+    version integer PRIMARY KEY,
+    group_id uuid REFERENCES canvas.user_groups,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    before_enabled text[],
+    after_enabled text[],
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS canvas.plugin_data (
     user_id uuid NOT NULL REFERENCES canvas.users,
     plugin_id text NOT NULL,
