@@ -98,6 +98,7 @@ await db.query("SELECT 1 FROM canvas.plugin_data,canvas.plugin_policy LIMIT 0");
 await db.query("SELECT 1 FROM canvas.security_policy,canvas.login_attempts LIMIT 0");
 await db.query("SELECT a.original_mime FROM canvas.visible_assets a,canvas.output_reviews LIMIT 0");
 await db.query("SELECT t.channel_id,t.provider_host FROM canvas.generation_tasks t,canvas.channel_events,canvas.notices LIMIT 0");
+await db.query("SELECT q.rules FROM canvas.user_quota q,canvas.quota_events LIMIT 0");
 await db.query("SELECT a.sha256,a.original_mime,a.reserved_until FROM canvas.assets a,canvas.works,canvas.work_assets,canvas.quota_policy LIMIT 0");
 await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.generation_tasks, canvas.task_outputs, canvas.media_jobs LIMIT 0");
 // 首版仅运行一个执行进程。重启后不重放已经发出的流式请求。

@@ -302,6 +302,33 @@ CREATE TABLE IF NOT EXISTS canvas.quota_policy (
     rules jsonb NOT NULL DEFAULT '{}'
 );
 INSERT INTO canvas.quota_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS canvas.user_groups (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL UNIQUE,
+    rules jsonb NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS canvas.quota_assignments (
+    user_id uuid PRIMARY KEY REFERENCES canvas.users,
+    group_id uuid REFERENCES canvas.user_groups,
+    rules jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS quota_group_members ON canvas.quota_assignments(group_id);
+CREATE OR REPLACE VIEW canvas.user_quota AS
+    SELECT u.id AS user_id,p.version,p.rules AS platform,g.name AS group_name,
+        coalesce(g.rules,'{}') AS group_rules,coalesce(a.rules,'{}') AS personal,
+        p.rules || coalesce(g.rules,'{}') || coalesce(a.rules,'{}') AS rules
+    FROM canvas.users u CROSS JOIN canvas.quota_policy p
+    LEFT JOIN canvas.quota_assignments a ON a.user_id=u.id
+    LEFT JOIN canvas.user_groups g ON g.id=a.group_id;
+CREATE TABLE IF NOT EXISTS canvas.quota_events (
+    version integer PRIMARY KEY,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    target text NOT NULL,
+    before_value jsonb NOT NULL,
+    after_value jsonb NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS canvas.site_versions (
     version integer PRIMARY KEY,
     settings jsonb NOT NULL,

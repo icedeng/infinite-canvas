@@ -27,7 +27,7 @@ async function claim(): Promise<Job | undefined> {
         AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND EXISTS (
             SELECT 1 FROM canvas.queue_control WHERE NOT paused AND NOT canvas.queue_restricted(rules,t.kind,t.provider_host,t.model,true))
             AND EXISTS (SELECT 1 FROM canvas.site WHERE settings->>'mode'='normal' AND NOT (settings->'disabled' ? t.kind))
-            AND NOT EXISTS (SELECT 1 FROM canvas.quota_policy q WHERE q.rules ? 'concurrent'
+            AND NOT EXISTS (SELECT 1 FROM canvas.user_quota q WHERE q.user_id=j.user_id AND q.rules ? 'concurrent'
                 AND (q.rules->>'concurrent')::bigint <= (SELECT count(*) FROM canvas.generation_tasks active
                     WHERE active.user_id=j.user_id AND active.status IN ('running','waiting')))))
         ORDER BY j.next_run FOR UPDATE OF j SKIP LOCKED LIMIT 1

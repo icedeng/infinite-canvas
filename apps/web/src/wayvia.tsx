@@ -27,7 +27,7 @@ import type { ChannelSettings } from "@/pages/projects/channels";
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const sections = {
-    overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "平台配额",
+    overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "分组与配额",
     tasks: "任务与结果", channels: "个人渠道", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
     site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计",
 };

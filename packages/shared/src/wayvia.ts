@@ -107,10 +107,18 @@ export const quotaRules = z.object({
 }).strict().refine(rules => rules.period || !generationKinds.some(kind => rules[kind] !== undefined), "设置生成额度时请选择统计周期");
 export type QuotaRules = z.infer<typeof quotaRules>;
 export type QuotaPolicy = { version: number; rules: QuotaRules };
+export type QuotaGroup = { id:string; name:string; members:number; rules:QuotaRules };
+export type QuotaSettings = QuotaPolicy & {
+    groups:QuotaGroup[];
+    member?:{ username:string; groupId:string|null; rules:QuotaRules };
+};
+export type QuotaSource = "个人" | "用户组" | "平台" | "部署上限";
 export type QuotaUsage = QuotaPolicy & {
     username: string;
     fileLimit: number | null;
-    since: string | null;
+    group:string|null;
+    sources:Partial<Record<keyof QuotaRules,QuotaSource>>;
+    periods:Partial<Record<GenerationKind,QuotaRules["period"]>>;
     used: Record<GenerationKind | "storage" | "concurrent" | "queued", number>;
     reserved: Record<GenerationKind | "storage", number>;
 };
