@@ -267,6 +267,20 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     PRIMARY KEY(task_id,version)
 );
 CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-operations-1'::text AS version;
+CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    version integer NOT NULL DEFAULT 1,
+    enabled text[] NOT NULL DEFAULT '{}'
+);
+INSERT INTO canvas.plugin_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS canvas.plugin_data (
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    plugin_id text NOT NULL,
+    package_name text NOT NULL,
+    key text NOT NULL,
+    value jsonb NOT NULL,
+    PRIMARY KEY (user_id,plugin_id,package_name,key)
+);
 CREATE TABLE IF NOT EXISTS canvas.works (
     user_id uuid NOT NULL REFERENCES canvas.users,
     work_id text NOT NULL,

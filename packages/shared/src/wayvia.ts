@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { CanvasDocument } from "./canvas/schema/canvas.js";
 import type { ModelChannel } from "./channels.js";
+import type { InstalledPlugin } from "./plugins.js";
+
+export type ReviewedPlugin = InstalledPlugin & { pluginApi: number; dependencies: string[]; affected: number };
+export type PluginPolicy = { version: number; records: ReviewedPlugin[]; unavailable: number };
 
 export const cloudTextScripts = ["openai-text", "openai-chat-text"] as const;
 export const cloudScripts = [...cloudTextScripts, "openai-image", "openai-video", "openai-audio"] as const;

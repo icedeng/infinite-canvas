@@ -7,10 +7,11 @@ import type { ModelAdapter } from "../services/api/models/types";
 import { initializeNetwork } from "../services/network/runtime";
 import { initializeWorkspaceConfig } from "../services/workspace-config/runtime";
 import { initializePlugins } from "../services/plugins/runtime";
+import type { PluginAdapter } from "@infinite-canvas/shared/plugins";
 
 const unavailable = async (): Promise<never> => { throw new Error("云端工作台暂未开放此功能"); };
 
-export async function startCloud(storage: StorageAdapter, channels: ChannelAdapter, models: ModelAdapter) {
+export async function startCloud(storage: StorageAdapter, channels: ChannelAdapter, models: ModelAdapter, plugins?: Pick<PluginAdapter,"list"|"source"|"clientBase">) {
     initializeStorage(storage);
     initializeStorageInspection({
         usage: unavailable, entries: unavailable, read: unavailable, references: unavailable, cleanup: unavailable,
@@ -24,6 +25,7 @@ export async function startCloud(storage: StorageAdapter, channels: ChannelAdapt
         list: async () => [], config: unavailable, index: unavailable, configure: unavailable,
         install: unavailable, inspectPackage: unavailable, installPackage: unavailable,
         remove: unavailable, enable: unavailable, source: unavailable, asset: unavailable,
+        ...plugins,
     });
     const { loadChannelConfig } = await import("../stores/use-config-store");
     await loadChannelConfig();

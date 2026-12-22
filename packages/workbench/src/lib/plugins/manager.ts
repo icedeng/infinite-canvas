@@ -35,7 +35,7 @@ export async function readPluginAsset(record: InstalledPlugin, kind: "icon" | "r
 
 export async function readPluginSource(record: InstalledPlugin, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (record.clientFiles && record.clientFiles.files.length > 1) return record;
+    if (record.clientFiles && (record.clientFiles.files.length > 1 || storage.kind === "cloud")) return record;
     if (!record.local) return plugins.source(idOf(record), record.package.version, record.clientFiles?.generation);
     const url = developmentFilesBase(record, "source") + record.package.infiniteCanvas.client.split("/").map(encodeURIComponent).join("/");
     const response = await fetch(url, { cache: "no-store", signal });

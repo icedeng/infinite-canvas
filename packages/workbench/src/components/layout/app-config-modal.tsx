@@ -13,7 +13,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { network } from "@workbench/services/network/runtime";
 import { exportAppConfig, importAppConfig } from "@workbench/services/config-file";
 import { workspaceConfigWrites } from "@workbench/stores/use-workspace-config-store";
-import { getModelConfigIssue, modelOptionLabel, useConfigStore, channelWrites } from "@workbench/stores/use-config-store";
+import { getModelConfigIssue, modelOptionLabel, useConfigStore, channelWrites, loadChannelConfig } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { ConfigAppearance } from "./config-appearance";
 import { ConfigChannels } from "./config-channels";
@@ -96,7 +96,17 @@ function AppConfigPanel() {
     ) : null;
 
     const ready = view?.tabId === activeId && !view.scope.signal.aborted ? view : undefined;
-    const content = ready ? <current.Content signal={ready.scope.signal} /> : null;
+    const content = network.kind === "cloud" && location.pathname !== "/channels" && activeId === "builtin:channels"
+        ? <div className="space-y-4 p-6">
+            <h2 className="text-lg font-medium">个人渠道与模型</h2>
+            <p className="text-sm text-muted-foreground">密钥在独立设置页录入，该页面不加载工作台插件。保存后回到画布，刷新渠道再继续生成。</p>
+            <div className="flex flex-wrap gap-3">
+                <Button asChild><a href="/channels" target="_blank" rel="noopener noreferrer">打开渠道设置</a></Button>
+                <Button variant="outline" onClick={() => void channelWrites.flush().then(() => loadChannelConfig())
+                    .then(() => toast.success("已刷新个人渠道"), () => toast.error("渠道刷新失败，请检查网络后重试"))}>刷新渠道</Button>
+            </div>
+            <a href="/usage" target="_blank" rel="noopener noreferrer" className="inline-block text-sm underline underline-offset-4">查看我的用量与配额</a>
+        </div> : ready ? <current.Content signal={ready.scope.signal} /> : null;
 
     return <Tabs.Root orientation="vertical" className="flex h-[min(740px,calc(100dvh_-_128px))] min-h-0" value={activeId} onValueChange={(tab) => useConfigStore.setState({ configSelection: { tab } })}>
         <div className="flex w-16 min-h-0 shrink-0 flex-col border-r border-(--channel-line) px-2 py-4 sm:w-42 sm:px-3 sm:py-5 lg:w-44">

@@ -4,6 +4,7 @@ import type { CloudProject } from "@infinite-canvas/shared/wayvia";
 import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
 import { canvasApi, CanvasApiError, errorMessage } from "./canvas-api";
+import { pluginGeneration } from "./cloud-plugins";
 
 const unavailable = async (): Promise<never> => { throw new StorageError("STORAGE_UNAVAILABLE"); };
 const inactive: StorageCollection = {
@@ -153,6 +154,18 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
             if (preferences) await this.preferences.setItem(document.id,preferences).catch(() => undefined);
         },
         comparePluginSyncData: unavailable,
-        pluginFiles: owner => files("plugin-files",owner), pluginData: () => inactive,
+        pluginFiles: owner => files("plugin-files",owner),
+        pluginData(owner) {
+            const generation = pluginGeneration(owner);
+            return {
+                ...inactive,
+                getItem: <T>(key:string) => canvasApi<T|null>("/plugins/data",{ generation,key,action:"get" }),
+                async setItem(key,value) {
+                    await canvasApi("/plugins/data",{ generation,key,value,action:"set" });
+                    return value;
+                },
+                removeItem: key => canvasApi<void>("/plugins/data",{ generation,key,action:"remove" }),
+            };
+        },
     };
 }

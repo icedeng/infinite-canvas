@@ -49,9 +49,12 @@ site.get("/site/events", async (req,res) => {
 });
 
 let timer: NodeJS.Timeout | undefined;
+export function notifySite() {
+    for (const res of listeners) res.write("data: refresh\n\n");
+}
 function publish(settings: SiteSettings) {
     clearTimeout(timer);
-    for (const res of listeners) res.write("data: refresh\n\n");
+    notifySite();
     const now = Date.now();
     const next = [settings.starts,settings.ends].map(value => value && Date.parse(value)).find(time => time && time > now);
     // Node 的 setTimeout 只支持有符号 32 位毫秒值，远期公告分段等待。

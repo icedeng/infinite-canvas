@@ -15,13 +15,15 @@ import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { SitePage, SiteNotice } from "@/pages/admin/site";
 import { OperationsPage } from "@/pages/admin/operations";
+import { PluginsPage } from "@/pages/admin/plugins";
 import { ProjectsPage } from "@/pages/projects";
 import { MediaHistory } from "@/pages/projects/history";
 import type { CloudEditor } from "@/pages/projects/editor";
+import type { ChannelSettings } from "@/pages/projects/channels";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
-const sections = { overview: "概览与用量", users: "用户与邀请", quotas: "平台配额", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", site: "站点与维护", operations: "运行与恢复", audit: "操作审计" };
+const sections = { overview: "概览与用量", users: "用户与邀请", quotas: "平台配额", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计" };
 const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
@@ -34,11 +36,17 @@ function Wayvia() {
     const [exiting, setExiting] = useState(false);
     const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
     const [Editor, setEditor] = useState<typeof CloudEditor>();
+    const [Channels,setChannels] = useState<typeof ChannelSettings>();
     const [storageError, setStorageError] = useState("");
+    const [pluginError,setPluginError] = useState("");
     const [site,setSite] = useState<SiteStatus>();
     useEffect(() => {
         let request: AbortController | undefined;
         function refresh() {
+            if (projectId && account) {
+                void import("@workbench/lib/plugins/manager").then(({ refreshPlugins }) => refreshPlugins())
+                    .then(() => setPluginError(""),() => setPluginError("无法更新已审核插件清单，请检查网络"));
+            }
             request?.abort();
             request = new AbortController();
             void canvasApi<SiteStatus>("/site",undefined,request.signal).then(status => {
@@ -60,14 +68,22 @@ function Wayvia() {
         if (activation) return;
         void canvasApi<WayviaAccount>("/auth/me").then(async user => {
             bindAccount(user.id);
-            if (projectId) {
+            if (projectId || location.pathname === "/channels") {
                 const { startCloud } = await import("@infinite-canvas/workbench/startup/cloud");
                 const { cloudStorage } = await import("@/lib/cloud-storage");
                 const { cloudChannels, channelRevision } = await import("@/lib/cloud-channels");
                 const { createCloudModels } = await import("@infinite-canvas/workbench/services/api/models/cloud");
-                await startCloud(cloudStorage(user.id, projectId, setStorageError), cloudChannels, createCloudModels(projectId, canvasRequest, channelRevision));
-                const { CloudEditor } = await import("@/pages/projects/editor");
-                setEditor(() => CloudEditor);
+                const plugins = projectId ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
+                await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
+                if (projectId) {
+                    const { refreshPlugins } = await import("@workbench/lib/plugins/manager");
+                    await refreshPlugins().catch(() => setPluginError("无法读取插件清单，暂时仅使用内置功能"));
+                    const { CloudEditor } = await import("@/pages/projects/editor");
+                    setEditor(() => CloudEditor);
+                } else {
+                    const { ChannelSettings } = await import("@/pages/projects/channels");
+                    setChannels(() => ChannelSettings);
+                }
             }
             setAccount(user);
         }).catch(reason => {
@@ -96,7 +112,9 @@ function Wayvia() {
         } catch (reason) { setError(errorMessage(reason)); setExiting(false); }
     }
 
-    if (Editor && projectId) return <Editor projectId={projectId} error={storageError} notice={<SiteNotice status={site} />} />;
+    if (Editor && projectId) return <Editor projectId={projectId} error={storageError} notice={<>
+        <SiteNotice status={site} />{pluginError && <p role="alert" className="px-5 py-2 text-sm">{pluginError}</p>}
+    </>} />;
     return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
         <header className="flex min-h-16 items-center gap-3 border-b px-5 sm:px-10">
             <img src="/logo.svg" alt="" className="size-7 shrink-0 dark:invert" />
@@ -113,6 +131,7 @@ function Wayvia() {
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
+            : Channels ? <Channels />
             : location.pathname === "/history" ? <MediaHistory />
             : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
@@ -124,6 +143,7 @@ function Wayvia() {
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
                     : section === "site" ? <SitePage />
                     : section === "operations" ? <OperationsPage />
+                    : section === "plugins" ? <PluginsPage />
                     : section === "quotas" ? <QuotasPage /> : section === "usage" ? <UsagePage username={new URLSearchParams(location.search).get("username") ?? account.username} />
                     : section === "inventory" ? <InventoryPage /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
             </>
