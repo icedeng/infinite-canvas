@@ -10,7 +10,7 @@ const kinds = { canvas: "画布", work: "独立作品", chat: "聊天会话", li
 const collections = { images: "图片", media: "媒体", previews: "预览", "plugin-files": "插件附件" };
 const states = { ready: "有直接引用", unlinked: "无直接引用", pending: "待确认", released: "已取消或过期" };
 const checks = { ready: "大小与类型匹配", missing: "未找到原件", mismatch: "原件信息不符" };
-const references = { ...kinds, input: "任务输入",output: "任务输出" };
+const references = { ...kinds, input: "任务输入",output: "任务输出",plugin:"插件业务域" };
 type Row = { username: string; id: string; updatedAt: string; bytes: string } & ({
     kind: keyof typeof kinds; items: number; deletedAt: string | null; files: number; revision: number | null; projectId: string | null;
 } | {

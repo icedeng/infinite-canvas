@@ -3,6 +3,7 @@ import { assertArchiveInstall } from "@infinite-canvas/shared/work-archive";
 import type { CloudProject } from "@infinite-canvas/shared/wayvia";
 import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
+import { pluginSyncStorageKey, pluginSyncStoragePrefix } from "@infinite-canvas/shared/sync-data";
 import { canvasApi, CanvasApiError, errorMessage } from "./canvas-api";
 import { editorGeneration, pluginGeneration } from "./cloud-plugins";
 
@@ -160,13 +161,17 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
             await canvasApi(`/projects/${encodeURIComponent(document.id)}`,{ document,threads,revision: null });
             if (preferences) await this.preferences.setItem(document.id,preferences).catch(() => undefined);
         },
-        comparePluginSyncData: unavailable,
+        comparePluginSyncData: (owner,domainId,expected,next) => canvasApi<boolean>("/plugins/data",{
+            generation:pluginGeneration(owner),key:pluginSyncStorageKey(domainId),action:"compareDomain",expected,value:next,
+        }),
         pluginFiles: owner => files("plugin-files",owner),
         pluginData(owner) {
             const generation = pluginGeneration(owner);
             return {
                 ...inactive,
-                getItem: <T>(key:string) => canvasApi<T|null>("/plugins/data",{ generation,key,action:"get" }),
+                getItem: <T>(key:string) => canvasApi<T|null>("/plugins/data",{
+                    generation,key,action:key.startsWith(pluginSyncStoragePrefix) ? "readDomain" : "get",
+                }),
                 async setItem(key,value) {
                     await canvasApi("/plugins/data",{ generation,key,value,action:"set" });
                     return value;

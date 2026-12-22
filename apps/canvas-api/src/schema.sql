@@ -424,6 +424,17 @@ CREATE TABLE IF NOT EXISTS canvas.plugin_data (
     value jsonb NOT NULL,
     PRIMARY KEY (user_id,plugin_id,package_name,key)
 );
+CREATE TABLE IF NOT EXISTS canvas.plugin_assets (
+    user_id uuid NOT NULL,
+    plugin_id text NOT NULL,
+    package_name text NOT NULL,
+    key text NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id,plugin_id,package_name,key,asset_id),
+    FOREIGN KEY (user_id,plugin_id,package_name,key) REFERENCES canvas.plugin_data,
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
+);
+CREATE INDEX IF NOT EXISTS plugins_by_asset ON canvas.plugin_assets(user_id,asset_id);
 CREATE TABLE IF NOT EXISTS canvas.works (
     user_id uuid NOT NULL REFERENCES canvas.users,
     work_id text NOT NULL,
@@ -450,5 +461,6 @@ CREATE OR REPLACE VIEW canvas.asset_links AS
     UNION ALL SELECT user_id,asset_id,'chat',thread_id FROM canvas.chat_assets
     UNION ALL SELECT user_id,asset_id,'library','library' FROM canvas.library_assets
     UNION ALL SELECT user_id,asset_id,'work',work_id FROM canvas.work_assets
+    UNION ALL SELECT user_id,asset_id,'plugin',key FROM canvas.plugin_assets
     UNION ALL SELECT user_id,asset_id,'input',task_id::text FROM canvas.media_inputs
     UNION ALL SELECT user_id,asset_id,'output',task_id::text FROM canvas.task_outputs WHERE asset_id IS NOT NULL;

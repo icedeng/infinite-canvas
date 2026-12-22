@@ -99,7 +99,7 @@ app.use(handleError);
 await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
-await db.query("SELECT 1 FROM canvas.plugin_data,canvas.plugin_policy LIMIT 0");
+await db.query("SELECT p.overrides FROM canvas.plugin_data,canvas.plugin_policy p,canvas.plugin_events,canvas.plugin_assets LIMIT 0");
 await db.query("SELECT 1 FROM canvas.security_policy,canvas.login_attempts LIMIT 0");
 await db.query("SELECT a.original_mime FROM canvas.visible_assets a,canvas.output_reviews LIMIT 0");
 await db.query("SELECT 1 FROM canvas.assigned_outputs LIMIT 0");

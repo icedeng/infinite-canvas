@@ -5,7 +5,7 @@ import { Router } from "express";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { PLUGIN_API_VERSION, pluginIdFromName, pluginJsonSchema, readPluginClientFiles, readPluginPackage } from "@infinite-canvas/shared/plugins";
-import { pluginSyncStoragePrefix } from "@infinite-canvas/shared/sync-data";
+import { pluginSyncSnapshotSchema, pluginSyncStoragePrefix } from "@infinite-canvas/shared/sync-data";
 import { db,transaction } from "./db.js";
 import { account,admin,ApiError,recheck } from "./session.js";
 import { checkSite,notifySite } from "./site.js";
@@ -165,27 +165,57 @@ pluginRoutes.get("/plugins/:generation/:instance/*file",async (req,res) => {
     res.type(path.split(".").pop() ?? "bin").send(bytes);
 });
 
-const dataInput = z.object({
+const dataInput = z.union([z.object({
     generation:digest,key:z.string().min(1).refine(key => !key.startsWith(pluginSyncStoragePrefix)),
     action:z.enum(["get","set","remove"]),value:pluginJsonSchema.optional(),
-}).strict();
+}).strict(),z.object({
+    generation:digest,key:z.string(),action:z.literal("readDomain"),
+}).strict(),z.object({
+    generation:digest,key:z.string(),action:z.literal("compareDomain"),
+    expected:pluginSyncSnapshotSchema.nullable(),value:pluginSyncSnapshotSchema,
+}).strict()]);
 pluginRoutes.post("/plugins/data",async (req,res) => {
-    const { generation,key,action,value } = dataInput.parse(req.body);
+    const input = dataInput.parse(req.body);
+    const { generation,key,action } = input;
     const result = await transaction(async client => {
         const user = await account(req,client);
         const entry = records.get(generation);
         if (!entry || !(await policy(user.id,client)).includes(generation)) throw new ApiError(403,"插件版本已停用");
-        const args = [user.id,entry.package.infiniteCanvas.id,entry.package.name,key];
+        const owner = entry.package.infiniteCanvas.id;
+        const args = [user.id,owner,entry.package.name,key];
         const where = "user_id=$1 AND plugin_id=$2 AND package_name=$3 AND key=$4";
-        if (action==="get") return (await client.query(`SELECT value FROM canvas.plugin_data WHERE ${where}`,args)).rows[0]?.value ?? null;
+        if (action==="readDomain" || action==="compareDomain") {
+            const prefix = `${pluginSyncStoragePrefix}${owner}:`;
+            if (!key.startsWith(prefix) || key.length===prefix.length) throw new ApiError(400,"业务域不属于当前插件");
+        }
+        if (action==="get" || action==="readDomain") return (await client.query(`SELECT value FROM canvas.plugin_data WHERE ${where}`,args)).rows[0]?.value ?? null;
         await checkSite(client,"write");
         if (action==="remove") await client.query(`DELETE FROM canvas.plugin_data WHERE ${where}`,args);
         else {
-            if (value===undefined || /X-Amz-Signature=|data:(image|audio|video)\/|"(apiKey|secretAccessKey|authorization)"\s*:/i.test(JSON.stringify(value))) {
+            const value = input.value;
+            if (value===undefined || /X-Amz-Signature=|data:(image|audio|video)\/|"blob:|"(apiKey|secretAccessKey|authorization)"\s*:/i.test(JSON.stringify(value))) {
                 throw new ApiError(400,"插件数据不能包含媒体原件、签名地址或密钥");
+            }
+            if (action==="compareDomain") {
+                // account 已锁定账号，覆盖首次并发创建。用 jsonb 比较以免数据库重排对象键导致误判。
+                const {rows:[current]} = await client.query(`SELECT value=$5::jsonb AS matches FROM canvas.plugin_data WHERE ${where} FOR UPDATE`,
+                    [...args,JSON.stringify(input.expected)]);
+                if (current ? !current.matches : input.expected!==null) return false;
+                if (input.expected && input.expected.dataVersion!==input.value.dataVersion) throw new ApiError(409,"插件数据版本不一致");
             }
             await client.query(`INSERT INTO canvas.plugin_data(user_id,plugin_id,package_name,key,value) VALUES ($1,$2,$3,$4,$5)
                 ON CONFLICT (user_id,plugin_id,package_name,key) DO UPDATE SET value=EXCLUDED.value`,[...args,JSON.stringify(value)]);
+            if (action==="compareDomain") {
+                const files = new Set(input.value.records.flatMap(record => record.files.map(file => JSON.stringify([owner,file.key]))));
+                await client.query(`DELETE FROM canvas.plugin_assets WHERE ${where}`,args);
+                if (files.size) {
+                    const saved = await client.query(`INSERT INTO canvas.plugin_assets(user_id,plugin_id,package_name,key,asset_id)
+                        SELECT user_id,$2,$3,$4,id FROM canvas.assets WHERE user_id=$1 AND collection='plugin-files'
+                        AND object_key IS NOT NULL AND storage_key=ANY($5::text[])`,[...args,[...files]]);
+                    if (saved.rowCount!==files.size) throw new ApiError(422,"业务域引用的插件附件尚未归档");
+                }
+                return true;
+            }
         }
         return null;
     });
