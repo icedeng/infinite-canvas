@@ -12,6 +12,34 @@ export const cloudScriptLabels = {
     "openai-text": "Responses", "openai-chat-text": "Chat Completions",
     "openai-image": "Images 生图与编辑", "openai-video": "Videos 视频", "openai-audio": "Speech 语音",
 };
+export const scriptCapabilities = {
+    "openai-text":"text", "openai-chat-text":"text", "openai-image":"image", "openai-video":"video", "openai-audio":"audio",
+} as const;
+const catalogFields = {
+    id:z.string().uuid(), name:z.string().trim().min(1), enabled:z.boolean(),
+    groups:z.array(z.string().uuid()), order:z.number().int().safe(),
+};
+export const channelTemplate = z.object({
+    ...catalogFields, description:z.string().trim(), baseUrl:z.string().trim().min(1),
+    website:z.string().trim().min(1), logo:z.string().trim().regex(/^(?:\/(?:sponsors|branding)\/[\w-]+\.(?:svg|png|webp|jpe?g))?$/i),
+    listFormat:z.enum(["openai","gemini"]),
+}).strict();
+export const catalogModel = z.object({
+    ...catalogFields, model:z.string().trim().min(1), scriptId:z.enum(cloudScripts), disabledNote:z.string().trim(),
+}).strict();
+export type ChannelTemplate = z.infer<typeof channelTemplate>;
+export type CatalogModel = z.infer<typeof catalogModel>;
+export type CatalogEntry = ChannelTemplate | CatalogModel;
+export type CatalogSection = "channel-templates" | "models";
+export type CatalogDraft = {
+    version:number; entries:CatalogEntry[]; groups:{id:string;name:string}[];
+    history:{version:number;actor:string;reason:string;at:string}[];
+};
+export type CatalogPreview = { added:number; changed:number; removed:number; audience:number; entries:CatalogEntry[] };
+export type ChannelCatalog = {
+    templates:Omit<ChannelTemplate,"groups"|"enabled"|"order">[];
+    models:(Omit<CatalogModel,"groups"|"enabled"|"order"|"disabledNote"> & { disabled:string | null })[];
+};
 export const channelDefaults = z.object({
     textModel: z.string(), imageModel: z.string(), videoModel: z.string(), audioModel: z.string(),
 }).partial().strict();

@@ -1,11 +1,12 @@
 import type { ChannelAdapter } from "@infinite-canvas/workbench/services/channels/runtime";
-import type { CloudChannels } from "@infinite-canvas/shared/wayvia";
+import type { ChannelCatalog, CloudChannels } from "@infinite-canvas/shared/wayvia";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 import { canvasApi, CanvasApiError } from "./canvas-api";
 
 let snapshot: CloudChannels | undefined;
 export const channelRevision = () => snapshot?.revision;
 export const cloudChannels: ChannelAdapter = {
+    catalog: signal => canvasApi<ChannelCatalog>("/channels/catalog",undefined,signal),
     get defaults() { return snapshot?.defaults; },
     async load() {
         try { snapshot = await canvasApi<CloudChannels>("/channels"); }

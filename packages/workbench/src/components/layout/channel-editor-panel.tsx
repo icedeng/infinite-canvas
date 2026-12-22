@@ -15,7 +15,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
 import { channels } from "@workbench/services/channels/runtime";
 import { storage } from "@workbench/services/storage/runtime";
-import { cloudScripts, cloudScriptLabels } from "@infinite-canvas/shared/wayvia";
+import { cloudScripts, cloudScriptLabels, scriptCapabilities, type ChannelCatalog } from "@infinite-canvas/shared/wayvia";
 import { channelWrites, createModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { modelCapabilities } from "@infinite-canvas/shared/models";
@@ -26,7 +26,7 @@ import { ChannelSegments } from "./channel-segments";
 import { SettingsPasswordInput } from "./settings-network-controls";
 import styles from "./app-config-modal.module.css";
 
-export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, sponsors }: { channel: ModelChannel; groupId?: string; onChange: (channel: ModelChannel) => void; newChannel?: boolean; sponsors?: ReactNode }) {
+export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, sponsors, catalog }: { channel: ModelChannel; groupId?: string; onChange: (channel: ModelChannel) => void; newChannel?: boolean; sponsors?: ReactNode; catalog?:ChannelCatalog }) {
     usePluginStore((state) => state.revision);
     const savedScripts = useCallScriptStore((state) => state.scripts);
     const removedBuiltinIds = useCallScriptStore((state) => state.removedBuiltinIds);
@@ -83,19 +83,23 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
         patchGroup({ models: group!.models.filter((model) => !names.has(model.name)) });
         setSelected((current) => new Set([...current].filter((name) => !names.has(name))));
     };
-    const addModels = (names: string[]) => {
+    const addModels = (names: string[], recommendation?:ChannelCatalog["models"][number]) => {
         const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id)!;
-        const currentGroup = current.groups.find(item => item.id === groupId);
+        const currentGroup = current.groups.find(item => item.id === groupId) ?? (!groupId ? current.groups[0] : undefined);
+        if (groupId && !currentGroup) return;
         const additions = names.filter(name => !currentGroup?.models.some(item => item.name === name)).map(name => {
+            if (recommendation) return {name,scriptId:recommendation.scriptId,capability:scriptCapabilities[recommendation.scriptId]};
             const model = detectChannelModel(name);
             return cloud && model.capability === "audio" ? { ...model,scriptId: "openai-audio" } : model;
         });
-        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...additions] } : item) });
+        if (!additions.length) return;
+        onChange({ ...current, groups: currentGroup ? current.groups.map((item) => item.id === currentGroup.id ? { ...item, models: [...item.models, ...additions] } : item)
+            : [createModelGroup({ name:"默认分组",models:additions })] });
         setSearch("");
     };
     const addManual = () => {
-        if (!manual) return;
-        addModels([manual]);
+        if (!manual.trim()) return;
+        addModels([manual.trim()]);
         setManual("");
     };
     const fetchModels = async (trigger: HTMLButtonElement) => {
@@ -151,6 +155,23 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
     const fetchControl = <SettingsButton ref={fetchButton} type="button" className="shrink-0" variant="ghost" aria-disabled={loading} aria-busy={loading} onClick={(event) => { if (!loading) void fetchModels(event.currentTarget); }}>
         {loading ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : <RefreshCw aria-hidden className="size-4" />}拉取模型列表
     </SettingsButton>;
+    const manualControl = <>
+        <SettingsInput className="settings-network-field min-w-0 flex-1" aria-label="输入模型名称" value={manual} onChange={(event) => setManual(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) addManual(); }} placeholder="输入模型名称" />
+        <SettingsButton type="button" className="shrink-0" variant="ghost" disabled={!manual.trim()} onClick={addManual}><Plus aria-hidden className="size-4" />增加模型</SettingsButton>
+    </>;
+    const catalogControl = catalog?.models.length ? <Select value="" onValueChange={id => {
+        const item = catalog.models.find(entry => entry.id===id);
+        if (item && !item.disabled) addModels([item.model],item);
+    }}>
+        <SelectTrigger aria-label="从模型目录添加" className={`${styles.channelSelect} w-40 flex-none!`}><SelectValue placeholder="从模型目录添加" /></SelectTrigger>
+        <SelectContent>{catalog.models.map(item => {
+            const added = group?.models.some(model => model.name===item.model);
+            return <SelectItem key={item.id} value={item.id} disabled={!!item.disabled || added}>
+                {item.name} · {item.model} · {cloudScriptLabels[item.scriptId]}{item.disabled ? ` · ${item.disabled}` : added ? " · 已添加" : ""}
+            </SelectItem>;
+        })}</SelectContent>
+    </Select> : null;
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -162,6 +183,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                             {formatControl}
                             {fetchControl}
                         </div>
+                        {cloud && <div className="flex flex-wrap items-center gap-3">{manualControl}{catalogControl}</div>}
                         {sponsors}
                     </div>
                 ) : group ? (
@@ -194,9 +216,8 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                                 </div>
                             </div> : null}
                             <div className="flex shrink-0 flex-wrap items-center gap-3">
-                                <SettingsInput className="settings-network-field min-w-0 flex-1" aria-label="输入模型名称" value={manual} onChange={(event) => setManual(event.target.value)}
-                                    onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) addManual(); }} placeholder="输入模型名称" />
-                                <SettingsButton type="button" className="shrink-0" variant="ghost" disabled={!manual} onClick={addManual}><Plus aria-hidden className="size-4" />增加模型</SettingsButton>
+                                {manualControl}
+                                {catalogControl}
                                 {formatControl}
                                 {fetchControl}
                             </div>

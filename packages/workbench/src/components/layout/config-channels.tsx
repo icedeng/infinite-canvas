@@ -3,7 +3,9 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { channels as adapter } from "@workbench/services/channels/runtime";
+import type { ChannelCatalog } from "@infinite-canvas/shared/wayvia";
 import { storage } from "@workbench/services/storage/runtime";
 import { toast } from "sonner";
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
@@ -19,6 +21,16 @@ import "./config-network.css";
 export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     const config = useConfigStore((state) => state.config);
     const cloud = storage.kind === "cloud";
+    const [catalog,setCatalog] = useState<ChannelCatalog>();
+    const [catalogError,setCatalogError] = useState(false);
+    useEffect(() => {
+        if (!cloud || !adapter.catalog) return;
+        const controller = new AbortController();
+        void adapter.catalog(controller.signal).then(setCatalog,() => {
+            if (!controller.signal.aborted) setCatalogError(true);
+        });
+        return () => controller.abort();
+    },[cloud]);
     const [address, setAddress] = useState<{ id: string; url: string }>();
     const requestedSelection = useConfigStore((state) => state.configSelection);
     const channels = config.channels;
@@ -41,13 +53,21 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
         saveChannels([...channels, channel]);
         useConfigStore.setState({ configSelection: { tab: "builtin:channels", channelId: channel.id, groupId: channel.groups[0]?.id } });
     };
-    const applySponsor = (sponsor: ChannelSponsor) => {
+    const applySponsor = (sponsor: ChannelSponsor | ChannelCatalog["templates"][number]) => {
         if (!selectedChannel) return;
-        if (cloud && selectedChannel.groups.some(group => group.hasApiKey || group.apiKey)) {
+        const current = useConfigStore.getState().config.channels.find((channel) => channel.id === selectedChannel.id);
+        if (!current || signal.aborted) return;
+        if (cloud && current.groups.some(group => group.hasApiKey || group.apiKey)) {
             toast.error("更换服务地址前，请移除当前渠道各分组的密钥。", workbenchMessageOptions.error);
             return;
         }
-        const current = useConfigStore.getState().config.channels.find((channel) => channel.id === selectedChannel.id) ?? selectedChannel;
+        if ("listFormat" in sponsor) {
+            const groups = current.groups.length ? current.groups.map(group => group.id===groupId ? {...group,listFormat:sponsor.listFormat} : group)
+                : [createModelGroup({name:"默认分组",listFormat:sponsor.listFormat})];
+            setAddress(undefined);
+            updateChannel({...current,name:sponsor.name,baseUrl:sponsor.baseUrl,groups});
+            return;
+        }
         updateChannel({ ...current, name: sponsor.name, baseUrl: sponsor.baseUrl });
         toast.success(`当前已切换到「${sponsor.name}」赞助商渠道`, { ...workbenchMessageOptions.success, id: "channel-sponsor" });
     };
@@ -163,8 +183,9 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
                     </div> : null}
                     <div className="min-h-0 min-w-0 flex-1">
                         {selectedChannel ? <FadeContent key={`${selectedChannel.id}:${groupId ?? ""}`} y={5} duration={0.18} className="h-full min-h-0">
-                            <ChannelEditorPanel channel={selectedChannel} groupId={groupId} onChange={updateChannel} newChannel={newChannel}
-                                sponsors={newChannel ? <ChannelSponsorPicker onPick={applySponsor} /> : undefined} />
+                            <ChannelEditorPanel channel={selectedChannel} groupId={groupId} onChange={updateChannel} newChannel={newChannel} catalog={catalog}
+                                sponsors={newChannel ? <ChannelSponsorPicker onPick={applySponsor} templates={cloud ? catalog?.templates ?? [] : undefined}
+                                    message={catalogError ? "暂时无法加载推荐，请手动填写服务地址。" : !catalog ? "正在读取推荐渠道…" : "暂无推荐渠道，可手动填写服务地址。"} /> : undefined} />
                         </FadeContent> : <div className="flex h-full flex-col">
                             <h2 className="m-0 flex h-14 shrink-0 items-center border-b border-(--channel-line) px-4 text-sm font-semibold">模型</h2>
                             <div className="flex flex-1 items-center justify-center px-6 text-sm text-muted-foreground">选择渠道和分组，管理模型及调用方式。</div>
@@ -176,17 +197,23 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     </div>;
 }
 
-function ChannelSponsorPicker({ onPick }: { onPick: (sponsor: ChannelSponsor) => void }) {
+function ChannelSponsorPicker({ onPick,templates,message }: {
+    onPick:(sponsor:ChannelSponsor | ChannelCatalog["templates"][number]) => void;
+    templates?:ChannelCatalog["templates"];message:string;
+}) {
     return <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-w-0 shrink-0 items-center justify-between gap-4">
-            <h2 className="m-0 shrink-0 text-sm font-semibold">赞助商渠道</h2>
-            <p className="m-0 min-w-0 truncate text-right text-xs text-(--channel-secondary)">选择后自动填写渠道名称和服务地址；也可在上方手动填写地址，填写 API Key 后拉取模型列表。</p>
+            <h2 className="m-0 shrink-0 text-sm font-semibold">{templates ? "推荐渠道" : "赞助商渠道"}</h2>
+            <p className="m-0 min-w-0 text-right text-xs text-(--channel-secondary)">{templates
+                ? "选择后复制名称、地址和列表格式。请核对服务域名后再填写密钥。"
+                : "选择后自动填写渠道名称和服务地址，也可在上方手动填写地址，填写 API Key 后拉取模型列表。"}</p>
         </div>
         <div className="thin-scrollbar mt-4 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
-            {channelSponsors.map((sponsor) => {
+            {templates?.length===0 && <p role="status" className="col-span-full text-sm text-(--channel-secondary)">{message}</p>}
+            {(templates ?? channelSponsors).map((sponsor) => {
                 return <SpotlightCard key={sponsor.id} className="flex min-w-0 items-center rounded-xl border border-(--channel-line) transition-[transform,background-color] duration-200 hover:-translate-y-0.5 hover:bg-(--settings-hover)">
                     <button type="button" onClick={() => onPick(sponsor)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
-                        <span className="flex h-10 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2 dark:bg-stone-200"><img src={sponsor.logo} alt="" fetchPriority="high" className="h-7 max-w-full object-contain" /></span>
+                        {sponsor.logo && <span className="flex h-10 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2 dark:bg-stone-200"><img src={sponsor.logo} alt="" fetchPriority="high" className="h-7 max-w-full object-contain" /></span>}
                         <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold">{sponsor.name}</span>
                             <span className="mt-0.5 block truncate text-xs text-(--channel-secondary)">{sponsorHost(sponsor.baseUrl)} · {sponsor.description}</span>

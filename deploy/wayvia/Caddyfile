@@ -22,7 +22,7 @@ canvas.wayvia.dev {
 		respond 404
 	}
 
-	@static path /assets/* /icons/* /agents/* /sponsors/* /config.js /logo.svg /favicon.ico
+	@static path /assets/* /icons/* /agents/* /sponsors/* /branding/* /config.js /logo.svg /favicon.ico
 	handle @static {
 		encode zstd gzip
 		file_server

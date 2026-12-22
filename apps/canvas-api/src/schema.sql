@@ -170,6 +170,16 @@ CREATE TABLE IF NOT EXISTS canvas.model_policy (
 );
 INSERT INTO canvas.model_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS canvas.catalog_versions (
+    section text NOT NULL CHECK (section IN ('channel-templates','models')),
+    version integer NOT NULL CHECK (version > 0),
+    entries jsonb NOT NULL CHECK (jsonb_typeof(entries)='array'),
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (section,version)
+);
+
 CREATE TABLE IF NOT EXISTS canvas.generation_tasks (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES canvas.users,

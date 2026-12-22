@@ -9,6 +9,7 @@ const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
     "report.export":"导出脱敏汇总",
+    "catalog.publish":"发布渠道或模型目录",
     "staging.preview":"预演暂存清理", "staging.removed":"移除暂存副本", "staging.stopped":"停止暂存清理",
     ops:"设为运维", reviewer:"设为内容审核员", member:"恢复普通用户",
     "channel.pause": "暂停个人渠道", "channel.resume": "恢复个人渠道",
