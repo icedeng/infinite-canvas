@@ -3,6 +3,7 @@ import { applyAssetEdits, assetLibraryEditsSchema, assetResources } from "@infin
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
+import { checkSite } from "./site.js";
 
 export const library = Router();
 
@@ -16,6 +17,7 @@ library.post("/", async (req, res) => {
     const edits = assetLibraryEditsSchema.parse(req.body);
     await transaction(async client => {
         const user = await account(req, client);
+        await checkSite(client,"write");
         const { rows } = await client.query("SELECT document FROM canvas.libraries WHERE user_id = $1 FOR UPDATE", [user.id]);
         const current = rows[0]?.document ?? null;
         let next;

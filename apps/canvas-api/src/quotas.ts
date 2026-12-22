@@ -4,6 +4,7 @@ import { z } from "zod";
 import { accountName, generationKinds, quotaRules, type QuotaUsage, type GenerationKind, type QuotaPolicy } from "@infinite-canvas/shared/wayvia";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
+import { checkSite } from "./site.js";
 
 export const quotas = Router();
 
@@ -47,6 +48,7 @@ async function usage(client: PoolClient, user: string): Promise<QuotaUsage> {
 }
 
 export async function checkUpload(client: PoolClient, user: string, mime: string, bytes: number) {
+    await checkSite(client,"upload");
     const { rules, used, reserved } = await usage(client,user);
     const kind = mime === "application/octet-stream" ? "attachment" : mime.split("/")[0];
     if (rules.uploads && !rules.uploads.some(item => item === kind)) throw new ApiError(403, "当前账号不允许上传此类文件");
@@ -55,6 +57,7 @@ export async function checkUpload(client: PoolClient, user: string, mime: string
 }
 
 export async function checkGeneration(client: PoolClient, user: string, kind: GenerationKind) {
+    await checkSite(client,kind);
     const { rules, used, reserved } = await usage(client,user);
     const limit = rules[kind];
     if (limit && used[kind] + reserved[kind] >= limit) throw new ApiError(429, "本周期该类型的生成额度已用完或已预占");

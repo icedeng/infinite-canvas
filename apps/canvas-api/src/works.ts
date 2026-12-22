@@ -5,6 +5,7 @@ import { pluginStandaloneWorkSchema, type PluginProjectDomainRecord } from "@inf
 import { canCompareWorkSync, nextRecordUpdatedAt, sameWorkOwner, workSyncChangeSchema, type WorkSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { account, ApiError } from "./session.js";
 import { db,transaction } from "./db.js";
+import { checkSite } from "./site.js";
 
 export const works = Router();
 
@@ -47,6 +48,7 @@ works.post("/",async (req,res) => {
     }
     const result = await transaction(async client => {
         const { id } = await account(req,client);
+        await checkSite(client,"write");
         const { rows } = await client.query<{record: WorkSyncRecord}>("SELECT record FROM canvas.works WHERE user_id=$1 AND work_id=$2 FOR UPDATE",[id,work.workId]);
         const current = rows[0]?.record ?? null;
         if ("next" in data) {

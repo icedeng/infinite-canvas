@@ -7,6 +7,7 @@ import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
 import { pluginAttachments } from "./works.js";
 import { saveThread } from "./chats.js";
+import { checkSite } from "./site.js";
 import { archiveThreadSchema } from "@infinite-canvas/shared/chat";
 
 export const projects = Router();
@@ -83,6 +84,7 @@ projects.post("/:id", async (req, res) => {
     const { json, keys } = prepare(document);
     const result = await transaction(async client => {
         const user = await account(req, client);
+        await checkSite(client,"write");
         const saved = expected === null
             ? await client.query(`INSERT INTO canvas.projects (user_id, project_id, title, document)
                 VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING revision::int AS revision`, [user.id, id, document.title, json])
@@ -114,6 +116,7 @@ projects.post("/:id/delete", async (req, res) => {
     const input = z.object({ revision }).strict().parse(req.body);
     await transaction(async client => {
         const user = await account(req, client);
+        await checkSite(client,"write");
         const deleted = await client.query(`UPDATE canvas.projects SET deleted_at = now(), revision = revision + 1
             WHERE user_id = $1 AND project_id = $2 AND revision = $3 AND deleted_at IS NULL`, [user.id, id, input.revision]);
         if (!deleted.rowCount) throw conflict();

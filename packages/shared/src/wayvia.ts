@@ -25,6 +25,24 @@ export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u
 export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote"]);
 export type UserAction = z.infer<typeof userAction>;
 export type WayviaAccount = { id: string; username: string; admin: boolean };
+export const siteModes = {
+    normal: "正常开放", paused: "暂停生成", prepare: "准备只读维护", readonly: "只读维护",
+} as const;
+export const siteSettings = z.object({
+    mode: z.enum(["normal","paused","prepare","readonly"]),
+    title: z.string().trim().min(1),
+    loginNote: z.string().trim(),
+    announcement: z.string().trim(),
+    audience: z.enum(["all","members"]),
+    starts: z.string().datetime().nullable(),
+    ends: z.string().datetime().nullable(),
+    maintenance: z.string().trim(),
+    uploads: z.boolean(),
+    disabled: z.array(z.enum(["text","chat","image","audio","video"])),
+}).strict().refine(s => !s.starts || !s.ends || Date.parse(s.starts) < Date.parse(s.ends), "公告结束时间必须晚于生效时间");
+export type SiteSettings = z.infer<typeof siteSettings>;
+export type SiteVersion = { version: number; settings: SiteSettings; updatedAt: string; actor: string | null };
+export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience">;
 export const generationKinds = ["text", "chat", "image", "video", "audio"] as const;
 export type GenerationKind = typeof generationKinds[number];
 export const uploadKinds = ["image", "video", "audio", "attachment"] as const;

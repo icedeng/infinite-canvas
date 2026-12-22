@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { db,transaction } from "./db.js";
 import { admin,ApiError,recheck } from "./session.js";
+import { checkSite } from "./site.js";
 
 export const inventory = Router();
 const filters = z.object({
@@ -102,6 +103,7 @@ inventory.post("/workspaces/restore",async (req,res) => {
     for (const row of rows) if (await inspectObject(row) !== "ready") throw new ApiError(409,"部分原件缺失或不匹配，请先恢复原件");
     await transaction(async client => {
         const actor = await admin(req,client);
+        await checkSite(client,"write");
         const saved = await client.query(`UPDATE canvas.projects SET deleted_at=NULL,revision=revision+1,updated_at=now()
             WHERE user_id=$1 AND project_id=$2 AND revision=$3 AND deleted_at IS NOT NULL`,[project.user_id,id,revision]);
         if (!saved.rowCount) throw new ApiError(409,"画布状态已变化，请刷新");

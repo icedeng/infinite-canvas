@@ -11,6 +11,7 @@ import { profile, storage, uploadLimit } from "./storage.js";
 import { upstream } from "./upstream.js";
 import { seal, unseal } from "./vault.js";
 import { canDispatch } from "./quotas.js";
+import { checkSite } from "./site.js";
 
 type Job = {
     task_id: string; user_id: string; input: MediaInput; status: string; key_version: string;
@@ -23,6 +24,7 @@ async function claim(): Promise<Job | undefined> {
         SELECT j.task_id,t.status FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id
         WHERE NOT j.suspended AND (j.lease_until IS NULL OR j.lease_until<=now()) AND j.next_run<=now()
         AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND NOT (SELECT paused FROM canvas.queue_control)
+            AND EXISTS (SELECT 1 FROM canvas.site WHERE settings->>'mode'='normal' AND NOT (settings->'disabled' ? t.kind))
             AND NOT EXISTS (SELECT 1 FROM canvas.quota_policy q WHERE q.rules ? 'concurrent'
                 AND (q.rules->>'concurrent')::bigint <= (SELECT count(*) FROM canvas.generation_tasks active
                     WHERE active.user_id=j.user_id AND active.status IN ('running','waiting')))))
@@ -183,6 +185,7 @@ async function execute(job: Job, signal: AbortSignal) {
             if (p.status !== "active") throw new ApiError(409,"写入目标已切换，请检查原存储配置");
             storage(p).close();
             await locked(job, async client => {
+                await checkSite(client,input.kind);
                 if (!await canDispatch(client,job.user_id)) {
                     await client.query("UPDATE canvas.media_jobs SET lease=NULL,lease_until=NULL WHERE task_id=$1", [job.task_id]);
                     return;

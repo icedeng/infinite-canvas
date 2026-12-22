@@ -230,6 +230,22 @@ CREATE TABLE IF NOT EXISTS canvas.quota_policy (
     rules jsonb NOT NULL DEFAULT '{}'
 );
 INSERT INTO canvas.quota_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS canvas.site_versions (
+    version integer PRIMARY KEY,
+    settings jsonb NOT NULL,
+    actor_id uuid REFERENCES canvas.users,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO canvas.site_versions(version,settings) VALUES (1,
+    '{"mode":"normal","title":"Wayvia","loginNote":"","announcement":"","audience":"all","starts":null,"ends":null,"maintenance":"","uploads":true,"disabled":[]}')
+    ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS canvas.site_current (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    version integer NOT NULL REFERENCES canvas.site_versions
+);
+INSERT INTO canvas.site_current(version) VALUES (1) ON CONFLICT DO NOTHING;
+CREATE OR REPLACE VIEW canvas.site AS
+    SELECT c.version,v.settings FROM canvas.site_current c JOIN canvas.site_versions v USING (version);
 CREATE TABLE IF NOT EXISTS canvas.works (
     user_id uuid NOT NULL REFERENCES canvas.users,
     work_id text NOT NULL,

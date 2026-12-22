@@ -14,6 +14,7 @@ import { tasks } from "./tasks.js";
 import { works } from "./works.js";
 import { inventory } from "./inventory.js";
 import { quotas } from "./quotas.js";
+import { site, startSite } from "./site.js";
 
 const app = express();
 let startWorkers: (() => () => Promise<void>) | undefined;
@@ -48,6 +49,7 @@ if (process.env.CANVAS_MEDIA_WORKERS) {
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
 app.use("/api/canvas", quotas);
+app.use("/api/canvas", site);
 app.use("/api/canvas/admin/users", users);
 app.use("/api/canvas/admin", overview);
 app.use("/api/canvas/admin",inventory);
@@ -90,11 +92,13 @@ await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.ge
 await db.query(`UPDATE canvas.generation_tasks SET status='interrupted', ended_at=now(), problem='服务重启，回复未完成'
     WHERE kind IN ('text','chat') AND status='running'`);
 let stopWorkers: (() => Promise<void>) | undefined;
+const stopSite = await startSite();
 const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => {
     stopWorkers = startWorkers?.();
     console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`);
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
+    stopSite();
     const drained = stopWorkers?.();
     server.close(() => void Promise.resolve(drained).then(() => db.end()));
 });

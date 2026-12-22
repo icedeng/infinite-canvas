@@ -7,7 +7,7 @@ import type { ProjectList, ProjectSummary } from "@infinite-canvas/shared/wayvia
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 type WorkSummary = { id: string; title: string; owner: string; updatedAt: string };
-export function ProjectsPage({ userId }: { userId: string }) {
+export function ProjectsPage({ userId, readOnly }: { userId: string; readOnly: boolean }) {
     const fileInput = useRef<HTMLInputElement>(null);
     const [works,setWorks] = useState<WorkSummary[]>([]);
     const [notice,setNotice] = useState("");
@@ -87,8 +87,8 @@ export function ProjectsPage({ userId }: { userId: string }) {
                 event.currentTarget.value = "";
                 if (file) void transfer(file);
             }} />
-            <Button variant="outline" className="h-11" disabled={pending} onClick={() => fileInput.current?.click()}><Upload />导入作品包</Button>
-            <Button disabled={pending} className="h-11" onClick={() => { setError(""); setAction("create"); }}><Plus />新建画布</Button>
+            <Button variant="outline" className="h-11" disabled={pending || readOnly} onClick={() => fileInput.current?.click()}><Upload />导入作品包</Button>
+            <Button disabled={pending || readOnly} className="h-11" onClick={() => { setError(""); setAction("create"); }}><Plus />新建画布</Button>
         </div>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">在画布设置中配置个人渠道。保存后可在其他设备继续编辑，管理员可以查看生成任务和输出。</p>
         <a href="/history" className="mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">查看媒体生成记录<ArrowRight className="size-4" /></a>
@@ -105,7 +105,7 @@ export function ProjectsPage({ userId }: { userId: string }) {
                     <ArrowRight className="size-4 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
                 </a>
                 <Button disabled={pending} variant="ghost" size="icon" className="size-11" aria-label={`导出画布 ${item.title} 及聊天附件`} title="导出作品包（含聊天和附件）" onClick={() => void transfer({ ...item,kind: "canvas" })}><Download /></Button>
-                <Button disabled={pending} variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" aria-label={`删除画布 ${item.title}`} onClick={() => { setError(""); setAction(item); }}><Trash2 /></Button>
+                <Button disabled={pending || readOnly} variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" aria-label={`删除画布 ${item.title}`} onClick={() => { setError(""); setAction(item); }}><Trash2 /></Button>
             </li>)}
         </ul>
         {!items.length && !loading && !error && <div className="flex flex-col items-center gap-3 py-20 text-muted-foreground">
@@ -132,7 +132,7 @@ export function ProjectsPage({ userId }: { userId: string }) {
                     {error && <p role="alert" className="text-destructive">{error}</p>}
                     <div className="flex justify-end gap-2">
                         <Button type="button" disabled={pending} variant="ghost" onClick={() => { setAction(undefined); setError(""); }}>取消</Button>
-                        <Button disabled={pending} variant={action === "create" ? "default" : "destructive"}>{pending ? "正在处理…" : action === "create" ? "创建并打开" : "确认删除"}</Button>
+                        <Button disabled={pending || readOnly} variant={action === "create" ? "default" : "destructive"}>{pending ? "正在处理…" : action === "create" ? "创建并打开" : "确认删除"}</Button>
                     </div>
                 </form>
             </DialogContent>

@@ -5,6 +5,7 @@ import { type ChatSyncRecord, canCompareChatSync, chatSyncRecordSchema, ordinary
 import { chatImageKeys } from "@infinite-canvas/shared/chat";
 import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
+import { checkSite } from "./site.js";
 
 export const chats = Router();
 
@@ -22,6 +23,7 @@ chats.post("/", async (req, res) => {
     }).strict().parse(req.body);
     const result = await transaction(async client => {
         const user = await account(req, client);
+        await checkSite(client,"write");
         const project = await client.query("SELECT 1 FROM canvas.projects WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL", [user.id, next.projectId]);
         if (!project.rowCount) throw new ApiError(404, "画布不存在");
         const { rows } = await client.query("SELECT record FROM canvas.chat_threads WHERE user_id=$1 AND thread_id=$2 FOR UPDATE", [user.id, next.id]);

@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { seal, unseal } from "./vault.js";
+import { checkSite } from "./site.js";
 import { checkPolicy, modelBase, operationSignal, readPolicy, upstream } from "./upstream.js";
 
 export const channels = Router();
@@ -32,6 +33,7 @@ channels.post("/", async (req, res) => {
     if (!unique(input.channels.map(item => item.id)) || !unique(groups.map(item => item.id))) throw new ApiError(400, "渠道和分组标识不能重复");
     const result = await transaction(async client => {
         const user = await account(req, client);
+        await checkSite(client,"write");
         const { rows: [old] } = await client.query<CloudChannels>("SELECT channels, revision, defaults FROM canvas.channel_settings WHERE user_id = $1 FOR UPDATE", [user.id]);
         if ((old?.revision ?? 0) !== input.revision) throw new ApiError(409, "其他设备已修改渠道，请刷新后重新编辑");
         await client.query(`INSERT INTO canvas.channel_settings (user_id,channels,revision) VALUES ($1,'[]',0) ON CONFLICT DO NOTHING`, [user.id]);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createBrowserRouter, RouterProvider, useBlocker } from "react-router-dom";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { serializeCanvasDocument } from "@infinite-canvas/shared/storage-data";
@@ -29,7 +29,7 @@ function EditorRoute() {
 }
 const router = createBrowserRouter([{ path: "/canvas/:id", element: <EditorRoute /> }]);
 
-export function CloudEditor({ projectId, error }: { projectId: string; error: string }) {
+export function CloudEditor({ projectId, error, notice }: { projectId: string; error: string; notice: ReactNode }) {
     const status = useCanvasStore(state => state.saveStatus[projectId]);
     const loadError = useCanvasStore(state => state.loadError);
     const hydrated = useCanvasStore(state => state.hydrated);
@@ -81,6 +81,7 @@ export function CloudEditor({ projectId, error }: { projectId: string; error: st
     return <AppProviders>
         <AppConfigModal noticeOpen={false} />
         <div className="flex h-dvh flex-col bg-background text-foreground">
+            {notice}
             {status === "error" && <div role="alert" className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
                 <span className="mr-auto">未保存 · {error || "请检查网络或浏览器存储"} {problem}</span>
                 <Button size="sm" variant="ghost" asChild><a href="/" target="_blank" rel="noreferrer">在新页面登录</a></Button>
