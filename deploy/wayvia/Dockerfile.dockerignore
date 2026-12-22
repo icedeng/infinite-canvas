@@ -1,0 +1,10 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/canvas-api/package.json
+!apps/canvas-api/src/**
+!packages/shared/package.json
+!packages/shared/src/**
+!packages/model-runtime/package.json
+!packages/model-runtime/src/**

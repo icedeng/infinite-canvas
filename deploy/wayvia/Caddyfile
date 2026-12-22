@@ -1,0 +1,41 @@
+canvas.wayvia.dev {
+	tls {$CANVAS_CERT_FILE} {$CANVAS_KEY_FILE}
+	@outside not remote_ip {$CANVAS_CF_RANGES}
+	respond @outside 403
+
+	root * /opt/infinite-canvas/web/current
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+
+	@api path /api/canvas /api/canvas/*
+	handle @api {
+		reverse_proxy 127.0.0.1:{$CANVAS_PORT} {
+			header_down Cache-Control "private, no-store"
+		}
+	}
+
+	@blocked path /api /api/* /v1 /v1/* /plugins /plugins/* /__plugin_dev__/* /plugin-files-sw.js
+	handle @blocked {
+		respond 404
+	}
+
+	@static path /assets/* /icons/* /agents/* /sponsors/* /config.js /logo.svg /favicon.ico
+	handle @static {
+		encode zstd gzip
+		file_server
+	}
+
+	@page path / /activate /canvas /canvas/* /admin /admin/* /channels /history /usage /assets /index.html
+	handle @page {
+		header Cache-Control no-cache
+		rewrite * /index.html
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}

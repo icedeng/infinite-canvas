@@ -1,0 +1,26 @@
+name: wayvia-canvas
+services:
+  api:
+    image: wayvia-canvas-api:${CANVAS_RELEASE:?请指定本次发布版本}
+    build:
+      context: ../..
+      dockerfile: deploy/wayvia/Dockerfile
+    network_mode: host
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    env_file:
+      - ${CANVAS_ENV_FILE:?请指定运行环境文件}
+    environment:
+      CANVAS_ORIGIN: https://canvas.wayvia.dev
+      CANVAS_MASTER_KEY_FILE: /run/secrets/canvas_master
+    secrets:
+      - canvas_master
+secrets:
+  canvas_master:
+    file: ${CANVAS_MASTER_FILE:?请指定独立主密钥文件}
