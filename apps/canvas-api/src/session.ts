@@ -16,9 +16,9 @@ const secure = config.CANVAS_ORIGIN.startsWith("https:");
 const cookieName = secure ? "__Host-wayvia" : "wayvia-local";
 const options = { httpOnly: true, secure, sameSite: "lax", path: "/" } as const;
 export const sessionId = (req: Request) => digest(parse(req.headers.cookie ?? "")[cookieName] ?? "");
-export function setSession(res: Response, value?: string) {
+export function setSession(res: Response, value?: string, seconds = config.CANVAS_SESSION_SECONDS) {
     if (!value) res.clearCookie(cookieName, options);
-    else res.cookie(cookieName, value, { ...options, maxAge: config.CANVAS_SESSION_SECONDS * 1000 });
+    else res.cookie(cookieName, value, { ...options, maxAge: seconds * 1000 });
 }
 
 export async function account(req: Request, client?: PoolClient): Promise<WayviaAccount> {

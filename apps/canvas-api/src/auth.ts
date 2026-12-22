@@ -2,7 +2,7 @@ import { hash, verify } from "@node-rs/argon2";
 import { Router } from "express";
 import { z } from "zod";
 import { accountName } from "@infinite-canvas/shared/wayvia";
-import { config } from "./config.js";
+import { effectiveSecurity,reserveAttempt } from "./security.js";
 import { audit, db, transaction } from "./db.js";
 import { account, ApiError, digest, sessionId, setSession, token } from "./session.js";
 
@@ -15,6 +15,8 @@ auth.get("/me", async (req, res) => { res.json(await account(req)); });
 
 auth.post("/login", async (req, res) => {
     const input = z.object({ username: accountName, password }).strict().parse(req.body);
+    const identity = digest(input.username.toLowerCase());
+    await reserveAttempt(identity,res.locals.requestId);
     const { rows: [user] } = await db.query(`SELECT id, password_hash FROM canvas.users
         WHERE lower(username) = lower($1) AND status = 'active'`, [input.username]);
     const valid = await verify(user?.password_hash ?? anonymousHash, input.password);
@@ -29,14 +31,16 @@ auth.post("/login", async (req, res) => {
         const { rows } = await client.query(`UPDATE canvas.users SET last_login = now()
             WHERE id = $1 AND status = 'active' AND password_hash = $2 RETURNING id, username, admin`, [user.id, user.password_hash]);
         if (!rows.length) throw denied;
+        const { session } = await effectiveSecurity(client);
+        await client.query("DELETE FROM canvas.login_attempts WHERE identity=$1",[identity]);
         await client.query("DELETE FROM canvas.sessions WHERE digest = $1 OR (user_id = $2 AND expires_at <= now())", [sessionId(req), user.id]);
         await client.query(`INSERT INTO canvas.sessions (digest, user_id, expires_at)
-            VALUES ($1, $2, now() + make_interval(secs => $3))`, [digest(secret), user.id, config.CANVAS_SESSION_SECONDS]);
+            VALUES ($1, $2, now() + make_interval(secs => $3))`, [digest(secret), user.id, session]);
         await audit(client, user.id, "login", user.id, res.locals.requestId);
-        return rows[0];
+        return { user:rows[0],session };
     });
-    setSession(res, secret);
-    res.json(current);
+    setSession(res, secret,current.session);
+    res.json(current.user);
 });
 
 auth.post("/logout", async (req, res) => {
@@ -61,6 +65,7 @@ auth.post("/activate", async (req, res) => {
             WHERE digest = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()`, [key]);
         if (!result.rowCount) throw invalidLink();
         await client.query("DELETE FROM canvas.sessions WHERE user_id = $1", [link.user_id]);
+        await client.query("DELETE FROM canvas.login_attempts WHERE identity=$1",[digest(rows[0].username.toLowerCase())]);
         await audit(client, link.user_id, link.purpose === "invite" ? "activate" : "password-reset", link.user_id, res.locals.requestId);
         return rows[0];
     });

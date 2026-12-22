@@ -17,6 +17,7 @@ import { quotas } from "./quotas.js";
 import { site, startSite } from "./site.js";
 import { operations } from "./operations.js";
 import { pluginRoutes } from "./plugins.js";
+import { security } from "./security.js";
 
 const app = express();
 let startWorkers: (() => () => Promise<void>) | undefined;
@@ -55,6 +56,7 @@ app.use("/api/canvas", site);
 app.use("/api/canvas", pluginRoutes);
 app.use("/api/canvas/admin/users", users);
 app.use("/api/canvas/admin/operations", operations);
+app.use("/api/canvas/admin/security",security);
 app.use("/api/canvas/admin", overview);
 app.use("/api/canvas/admin",inventory);
 app.use("/api/canvas/admin/tasks", tasks);
@@ -92,6 +94,7 @@ await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations,
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
 await db.query("SELECT 1 FROM canvas.plugin_data,canvas.plugin_policy LIMIT 0");
+await db.query("SELECT 1 FROM canvas.security_policy,canvas.login_attempts LIMIT 0");
 await db.query("SELECT a.sha256,a.original_mime,a.reserved_until FROM canvas.assets a,canvas.works,canvas.work_assets,canvas.quota_policy LIMIT 0");
 await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.generation_tasks, canvas.task_outputs, canvas.media_jobs LIMIT 0");
 // 首版仅运行一个执行进程。重启后不重放已经发出的流式请求。

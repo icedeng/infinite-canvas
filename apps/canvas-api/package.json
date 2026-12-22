@@ -6,6 +6,7 @@
   "scripts": {
     "init-db": "tsx src/init-db.ts",
     "init-admin": "tsx src/init-admin.ts",
+    "recover-admin": "tsx src/recover-admin.ts",
     "start": "tsx src/main.ts",
     "dev": "tsx watch src/main.ts"
   },

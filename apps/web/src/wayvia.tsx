@@ -16,6 +16,7 @@ import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { SitePage, SiteNotice } from "@/pages/admin/site";
 import { OperationsPage } from "@/pages/admin/operations";
 import { PluginsPage } from "@/pages/admin/plugins";
+import { SecurityPage } from "@/pages/admin/security";
 import { ProjectsPage } from "@/pages/projects";
 import { MediaHistory } from "@/pages/projects/history";
 import type { CloudEditor } from "@/pages/projects/editor";
@@ -23,7 +24,11 @@ import type { ChannelSettings } from "@/pages/projects/channels";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
-const sections = { overview: "概览与用量", users: "用户与邀请", quotas: "平台配额", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计" };
+const sections = {
+    overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "平台配额",
+    tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
+    site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计",
+};
 const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
@@ -144,6 +149,7 @@ function Wayvia() {
                     : section === "site" ? <SitePage />
                     : section === "operations" ? <OperationsPage />
                     : section === "plugins" ? <PluginsPage />
+                    : section === "security" ? <SecurityPage />
                     : section === "quotas" ? <QuotasPage /> : section === "usage" ? <UsagePage username={new URLSearchParams(location.search).get("username") ?? account.username} />
                     : section === "inventory" ? <InventoryPage /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
             </>

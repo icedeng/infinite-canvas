@@ -28,6 +28,18 @@ CREATE TABLE IF NOT EXISTS canvas.sessions (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_owner ON canvas.sessions(user_id, expires_at);
+CREATE TABLE IF NOT EXISTS canvas.security_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    version integer NOT NULL DEFAULT 1,
+    settings jsonb NOT NULL DEFAULT '{}'
+);
+INSERT INTO canvas.security_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS canvas.login_attempts (
+    identity text PRIMARY KEY,
+    attempts integer NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_expiry ON canvas.login_attempts(expires_at);
 ALTER TABLE canvas.sessions ADD COLUMN IF NOT EXISTS public_id uuid NOT NULL DEFAULT gen_random_uuid();
 CREATE UNIQUE INDEX IF NOT EXISTS session_public_id ON canvas.sessions(public_id);
 CREATE TABLE IF NOT EXISTS canvas.audit_logs (

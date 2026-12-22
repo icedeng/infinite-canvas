@@ -26,6 +26,16 @@ export type ModelPolicy = {
 };
 
 export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u);
+const seconds = z.number().int().positive().safe();
+export const securitySettings = z.object({
+    invite:seconds.optional(),reset:seconds.optional(),session:seconds.optional(),
+    protection:z.object({ attempts:seconds,window:seconds }).strict().optional(),
+}).strict();
+export type SecuritySettings = z.infer<typeof securitySettings>;
+export type SecurityPolicy = {
+    version:number; settings:SecuritySettings; defaults:{ invite:number;reset:number;session:number };
+    sessions:number; invitations:number;
+};
 export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote"]);
 export type UserAction = z.infer<typeof userAction>;
 export type WayviaAccount = { id: string; username: string; admin: boolean };

@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accountName, userAction, type AccountLink, type ManagedUser } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
+import { effectiveSecurity } from "./security.js";
 import { audit, db, transaction } from "./db.js";
 import { admin, ApiError, digest, recheck, sessionId, token } from "./session.js";
 
@@ -24,7 +25,7 @@ async function revoke(client: PoolClient, id: string) {
 
 async function issue(client: PoolClient, id: string, purpose: "invite" | "reset"): Promise<AccountLink> {
     const value = token();
-    const lifetime = purpose === "invite" ? config.CANVAS_INVITE_SECONDS : config.CANVAS_RESET_SECONDS;
+    const lifetime = (await effectiveSecurity(client))[purpose];
     await revoke(client, id);
     const { rows } = await client.query(`INSERT INTO canvas.invitations (digest, user_id, purpose, expires_at)
         VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING expires_at`, [digest(value), id, purpose, lifetime]);
