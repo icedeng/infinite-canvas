@@ -69,12 +69,18 @@ export function OverviewPage() {
                 {Object.entries({ 已启用: data.active, 待激活: data.pending, 已禁用: data.disabled, 有效会话: data.sessions }).map(([label, value]) =>
                     <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-3xl font-medium tabular-nums">{value}</dd></div>)}
             </dl>
-            <p className="mb-9 text-sm">{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}
-                <a className="ml-3 underline underline-offset-4" href="/admin/storage">管理存储</a>
-                <a className="ml-3 underline underline-offset-4" href="/admin/operations">运行状态、告警与备份</a></p>
+            <div className="mb-9 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <p>{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}</p>
+                <a className="underline underline-offset-4" href="/admin/storage">{data.storage ? "管理存储" : "配置存储并验证读写"}</a>
+                <a className="underline underline-offset-4" href="/admin/operations">运行状态、告警与备份</a>
+                {data.storage && <a className="underline underline-offset-4" href="/admin/users">邀请用户</a>}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold">全站生成任务</h2>
-                <a href="/admin/reports" className="text-sm underline underline-offset-4">查看趋势与汇总</a>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                    <a href="/admin/reports" className="underline underline-offset-4">趋势与汇总</a>
+                    <Button variant="outline" asChild><a href="/admin/tasks">全部任务与结果</a></Button>
+                </div>
             </div>
             <div className="mb-8 mt-3 flex flex-wrap gap-2">
                 {Object.entries(taskStates).map(([status,label]) => <Button asChild variant="outline" key={status}>

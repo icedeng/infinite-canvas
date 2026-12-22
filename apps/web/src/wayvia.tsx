@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Bell, LogOut, Moon, Sun } from "lucide-react";
+import {
+    Activity, Bell, Blocks, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
+    LogOut, Moon, Network, PanelsTopLeft, Plug, ScrollText, Settings2, ShieldCheck, SlidersHorizontal,
+    Sun, Users, Workflow,
+} from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import type { SiteStatus, WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
 import { bindAccount, CanvasApiError, canvasApi, canvasRequest, errorMessage } from "@/lib/canvas-api";
@@ -30,16 +35,65 @@ import type { WorkEditor } from "@/pages/projects/work-editor";
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const workPage = location.pathname==="/works";
-const sections = {
-    overview: "概览与用量", reports: "趋势与汇总", users: "用户与邀请", security: "账号安全", quotas: "分组与配额",
-    tasks: "任务与结果", channels: "个人渠道", "channel-templates":"推荐渠道", models:"模型目录", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
-    site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计",
-};
+const sections = [
+    ["总览与统计", [["overview","概览与用量",LayoutDashboard],["reports","趋势与汇总",ChartColumn]]],
+    ["账号与权限", [["users","用户与邀请",Users],["security","账号安全",ShieldCheck],["quotas","分组与配额",SlidersHorizontal]]],
+    ["模型与任务", [
+        ["tasks","任务与结果",ListChecks],["channels","个人渠道",Plug],["channel-templates","推荐渠道",Network],
+        ["models","模型目录",Workflow],["policy","模型访问",Settings2],
+    ]],
+    ["作品与存储", [["inventory","作品与资产",FolderOpen],["storage","对象存储",Database]]],
+    ["工作台与站点", [["site","站点与维护",PanelsTopLeft],["plugins","已审核插件",Blocks]]],
+    ["运行与安全", [["operations","运行与恢复",Activity],["audit","操作审计",ScrollText]]],
+] as const;
 const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
 if (activation) history.replaceState(null, "", "/activate");
 document.title = "Wayvia · 无限画布";
+
+function AdminNavigation() {
+    const sidebar = useRef<HTMLDivElement>(null);
+    const current = section==="usage" ? "overview" : section;
+    const active = sections.find(([,links]) => links.some(([id]) => id===current)) ?? sections[0];
+    const page = active[1].find(([id]) => id===current) ?? sections[0][1][0];
+    useEffect(() => {
+        const panel = sidebar.current;
+        const link = panel?.querySelector<HTMLElement>('[aria-current="page"]');
+        if (panel && link && link.offsetTop+link.offsetHeight>panel.clientHeight) {
+            panel.scrollTop = link.offsetTop - panel.clientHeight/2;
+        }
+    },[]);
+    const menu = <nav aria-label="系统管理" className="space-y-5">
+        {sections.map(([title,links]) => <div key={title}>
+            <h2 className="mb-1 px-3 text-xs font-medium text-muted-foreground">{title}</h2>
+            {links.map(([id,label,Icon]) => <a key={id} href={`/admin/${id}`} aria-current={page[0]===id ? "page" : undefined}
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-accent-foreground xl:min-h-9">
+                <Icon aria-hidden="true" className="size-4" />{label}
+            </a>)}
+        </div>)}
+    </nav>;
+    return <>
+        <div ref={sidebar} className="hidden overflow-y-auto border-r px-4 py-6 xl:relative xl:block">{menu}</div>
+        <div className="border-b px-3 py-1 sm:px-7 xl:hidden">
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button variant="ghost" className="h-11 gap-3" aria-label={`切换管理页面，当前为${page[1]}`}>
+                        <span className="text-muted-foreground">{active[0]}</span>{page[1]}<ChevronDown />
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" aria-label="切换管理页面"
+                    className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain p-3 xl:hidden"
+                    onOpenAutoFocus={event => {
+                        const link = (event.target as HTMLElement).querySelector<HTMLElement>('[aria-current="page"]');
+                        if (link) { event.preventDefault(); link.focus(); }
+                    }}>
+                    {menu}
+                </PopoverContent>
+            </Popover>
+        </div>
+    </>;
+}
 
 function Wayvia() {
     const [account, setAccount] = useState<WayviaAccount | null>();
@@ -140,7 +194,7 @@ function Wayvia() {
             <SiteBrand status={site} />
             <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
             <div className="ml-auto flex items-center gap-1 sm:min-w-0">
-                {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/users"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
+                {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/overview"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
                 {account && account.duty!=="member" && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/duty"}>{adminPage ? "我的画布" : account.duty==="ops" ? "故障记录" : "审核任务"}</a></Button>}
                 <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
                 {account && <>
@@ -161,10 +215,9 @@ function Wayvia() {
             : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
             : section==="duty" && account.duty!=="member" ? <DutyPage duty={account.duty} />
-            : account.admin ? <>
-                <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">
-                    {Object.entries(sections).map(([id, title]) => <Button key={id} asChild variant="ghost" className="h-12 shrink-0 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href={`/admin/${id}`} aria-current={section === id ? "page" : undefined}>{title}</a></Button>)}
-                </nav>
+            : account.admin ? <div className="xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[14rem_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
+                <AdminNavigation />
+                <div className="min-w-0 xl:overflow-y-auto">
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
                     : section === "channels" ? <ManagedChannelsPage />
@@ -176,7 +229,8 @@ function Wayvia() {
                     : section === "security" ? <SecurityPage />
                     : section === "quotas" ? <QuotasPage /> : section === "usage" ? <UsagePage username={new URLSearchParams(location.search).get("username") ?? account.username} />
                     : section === "inventory" ? <InventoryPage /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
-            </>
+                </div>
+            </div>
             : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">需要管理员权限</h1>
                 <a className="mt-3 inline-block underline" href="/canvas">返回我的画布</a></main>)}
     </div>;
