@@ -91,7 +91,7 @@ export function ProjectsPage({ userId, readOnly }: { userId: string; readOnly: b
             <Button disabled={pending || readOnly} className="h-11" onClick={() => { setError(""); setAction("create"); }}><Plus />新建画布</Button>
         </div>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">在<a href="/channels" className="underline underline-offset-4">个人渠道</a>中配置模型。保存后可在其他设备继续编辑，管理员可以查看生成任务和输出。</p>
-        <a href="/history" className="mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">查看媒体生成记录<ArrowRight className="size-4" /></a>
+        <a href="/history" className="mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">我的生成记录<ArrowRight className="size-4" /></a>
         <a href="/usage" className="ml-5 mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">我的用量<ArrowRight className="size-4" /></a>
         <a href="/works" className="ml-5 mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">独立作品编辑器<ArrowRight className="size-4" /></a>
         {notice && <p className="mt-4 text-sm text-muted-foreground" role="status">{notice}</p>}

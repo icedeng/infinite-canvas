@@ -200,6 +200,7 @@ export type GenerationSummary = {
     createdAt: string; endedAt: string | null; requestId: string;
 };
 export const reviewStates = { pending:"待复核", verified:"已核实", restricted:"已限制展示" };
+export const taskKinds = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
 export type GenerationOutput = {
     id: string; ordinal: number; mime: string | null; bytes: string | null;
     review: { state:keyof typeof reviewStates; version:number; reason:string; actor:string; at:string; reviewer:string|null } | null;
@@ -210,7 +211,8 @@ export type GenerationDetail = GenerationSummary & {
     outputs: GenerationOutput[]; suspended: boolean; requested:number|null; received:number|null;
 };
 export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
-    taskId: string; outputs: { id: string; ordinal: number; mime: string; review:keyof typeof reviewStates|null }[];
+    taskId: string | null; projectTitle:string; projectDeleted:boolean;
+    outputs: { id: string; ordinal: number; mime: string | null; review:keyof typeof reviewStates|null }[];
 };
 export const taskStates: Record<string, string> = {
     queued: "排队中", running: "执行中", waiting: "等待上游", archiving: "归档中", completed: "已完成",

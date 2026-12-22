@@ -2,10 +2,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { reviewStates, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
+import { reviewStates, taskKinds as types, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
-const types = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const layout = "mx-auto w-full max-w-6xl px-5 py-8 sm:px-10 sm:py-12";
 type Page = { items: (GenerationSummary & { outputCount: number })[]; next: string | null };

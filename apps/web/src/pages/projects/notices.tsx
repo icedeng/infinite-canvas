@@ -44,7 +44,7 @@ export function NoticesPage() {
                 {!row.read && <Button variant="outline" className="ml-auto" disabled={pending} onClick={() => void read(row.id)}>标为已读</Button>}
             </div>
             <p className="break-words leading-7">{row.message}</p>
-            {(row.media || row.topic==="channel") && <a href="/history" className="inline-block text-sm underline underline-offset-4">媒体生成记录</a>}
+            <a href="/history" className="inline-block text-sm underline underline-offset-4">我的生成记录</a>
             {row.topic==="channel" && <a href="/channels" className="ml-4 text-sm underline underline-offset-4">个人渠道</a>}
         </li>)}</ul>
         {next && <Button variant="outline" className="mt-5" disabled={pending} onClick={() => void load(next)}>加载更多</Button>}

@@ -6,9 +6,49 @@ import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 
 export const tasks = Router();
+export const personalHistory = Router();
 const uuid = z.string().uuid();
 const columns = `t.id, u.username, t.project_id AS "projectId", t.kind, t.model, t.script_id AS "scriptId",
     t.status, t.problem, t.created_at AS "createdAt", t.ended_at AS "endedAt", t.request_id AS "requestId"`;
+
+// 历史读取独立于执行器。原 /tasks 列表仍只返回媒体任务。
+personalHistory.get("/history", (req,res) => listHistory(req,res,false));
+personalHistory.get("/tasks", (req,res) => listHistory(req,res,true));
+async function listHistory(req:Request,res:Response,mediaOnly:boolean) {
+    const user = await account(req);
+    const { before,count,kind,project,from,to } = z.object({
+        before:uuid.optional(),count:z.coerce.number().positive().int(),
+        kind:z.enum(["text","chat","image","video","audio"]).optional(),project:z.string().min(1).optional(),
+        from:z.string().datetime().optional(),to:z.string().datetime().optional(),
+    }).strict().parse(req.query);
+    if (from && to && Date.parse(from)>=Date.parse(to)) throw new ApiError(400,"截止时间应晚于起始时间");
+    const { rows } = await db.query(`SELECT t.id,j.client_id AS "taskId",t.kind,t.model,t.status,t.problem,t.project_id AS "projectId",
+        p.title AS "projectTitle",p.deleted_at IS NOT NULL AS "projectDeleted",
+        t.created_at AS "createdAt",coalesce(j.suspended,false) AS suspended,
+        coalesce((SELECT json_agg(json_build_object('id',coalesce(o.asset_id,o.id),'mime',a.mime,'ordinal',o.ordinal,'review',
+            (SELECT r.state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1)) ORDER BY o.ordinal)
+            FROM canvas.task_outputs o LEFT JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
+            WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
+        FROM canvas.generation_tasks t JOIN canvas.projects p ON p.user_id=t.user_id AND p.project_id=t.project_id
+        LEFT JOIN canvas.media_jobs j ON j.task_id=t.id AND j.user_id=t.user_id
+        WHERE t.user_id=$1 AND ($2::uuid IS NULL OR (t.created_at,t.id) <
+            (SELECT created_at,id FROM canvas.generation_tasks WHERE user_id=$1 AND id=$2))
+        AND ($4::text IS NULL OR t.kind=$4) AND ($5::text IS NULL OR t.project_id=$5)
+        AND ($6::timestamptz IS NULL OR t.created_at >= $6) AND ($7::timestamptz IS NULL OR t.created_at < $7)
+        AND (NOT $8::boolean OR j.task_id IS NOT NULL)
+        ORDER BY t.created_at DESC,t.id DESC LIMIT $3`,
+    [user.id,before,count+1,kind,project,from,to,mediaOnly]);
+    res.json({ items: rows.slice(0,count), next: rows.length > count ? rows[count-1].id : null, mediaEnabled:!!process.env.CANVAS_MEDIA_WORKERS });
+}
+
+personalHistory.get("/history/:id/outputs/:outputId", async (req,res) => {
+    const user = await account(req);
+    const { rows:[row] } = await db.query(`SELECT body AS text FROM canvas.task_outputs
+        WHERE user_id=$1 AND task_id=$2 AND id=$3 AND body IS NOT NULL`,
+    [user.id,uuid.parse(req.params.id),uuid.parse(req.params.outputId)]);
+    if (!row) throw new ApiError(404,"未找到该文本结果");
+    res.json(row);
+});
 
 tasks.get("/", async (req, res) => {
     await admin(req);

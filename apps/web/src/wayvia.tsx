@@ -19,7 +19,7 @@ import { OperationsPage } from "@/pages/admin/operations";
 import { PluginsPage } from "@/pages/admin/plugins";
 import { SecurityPage } from "@/pages/admin/security";
 import { ProjectsPage } from "@/pages/projects";
-import { MediaHistory } from "@/pages/projects/history";
+import { GenerationHistory } from "@/pages/projects/history";
 import { NoticesPage } from "@/pages/projects/notices";
 import type { CloudEditor } from "@/pages/projects/editor";
 import type { ChannelSettings } from "@/pages/projects/channels";
@@ -154,7 +154,7 @@ function Wayvia() {
             : Channels ? <Channels />
             : Works ? <Works readOnly={site?.mode==="readonly"} error={pluginError} />
             : location.pathname === "/notices" ? <NoticesPage />
-            : location.pathname === "/history" ? <MediaHistory />
+            : location.pathname === "/history" ? <GenerationHistory />
             : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
             : section==="duty" && account.duty!=="member" ? <DutyPage duty={account.duty} />

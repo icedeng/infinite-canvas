@@ -10,7 +10,7 @@ import { projects } from "./projects.js";
 import { library } from "./library.js";
 import { overview } from "./overview.js";
 import { chats } from "./chats.js";
-import { tasks } from "./tasks.js";
+import { personalHistory, tasks } from "./tasks.js";
 import { works } from "./works.js";
 import { inventory } from "./inventory.js";
 import { quotas } from "./quotas.js";
@@ -34,6 +34,7 @@ app.use("/api/canvas/projects", express.json({ limit: config.CANVAS_PROJECT_BYTE
 app.use("/api/canvas/works", express.json({ limit: config.CANVAS_PROJECT_BYTES }), works);
 app.use("/api/canvas/library", express.json({ limit: config.CANVAS_PROJECT_BYTES }), library);
 app.use("/api/canvas/chats", express.json({ limit: config.CANVAS_PROJECT_BYTES }), chats);
+app.use("/api/canvas", personalHistory);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
     const { models } = await import("./models.js");
     app.use("/api/canvas/models", express.json({ limit: config.CANVAS_MODEL_BYTES }), models);

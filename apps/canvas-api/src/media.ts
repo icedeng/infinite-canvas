@@ -112,22 +112,6 @@ media.post("/", async (req, res) => {
     res.status(202).json(await snapshot(owner, taskId));
 });
 
-media.get("/", async (req,res) => {
-    const user = await account(req);
-    const { before,count } = z.object({ before: uuid.optional(),count: z.coerce.number().positive().int() }).strict().parse(req.query);
-    const { rows } = await db.query(`SELECT t.id,j.client_id AS "taskId",t.kind,t.model,t.status,t.problem,t.project_id AS "projectId",
-        t.created_at AS "createdAt",j.suspended,
-        coalesce((SELECT json_agg(json_build_object('id',a.id,'mime',a.mime,'ordinal',o.ordinal,'review',
-            (SELECT r.state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1)) ORDER BY o.ordinal)
-            FROM canvas.task_outputs o JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
-            WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
-        FROM canvas.generation_tasks t JOIN canvas.media_jobs j ON j.task_id=t.id
-        WHERE t.user_id=$1 AND ($2::uuid IS NULL OR (t.created_at,t.id) <
-            (SELECT created_at,id FROM canvas.generation_tasks WHERE user_id=$1 AND id=$2))
-        ORDER BY t.created_at DESC,t.id DESC LIMIT $3`, [user.id,before,count+1]);
-    res.json({ items: rows.slice(0,count), next: rows.length > count ? rows[count-1].id : null });
-});
-
 media.get("/:id", async (req, res) => {
     const user = await account(req);
     res.json(await snapshot(user.id, uuid.parse(req.params.id)));
