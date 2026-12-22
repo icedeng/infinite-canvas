@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { channels } from "@workbench/services/channels/runtime";
+import { storage } from "@workbench/services/storage/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
@@ -176,7 +177,12 @@ export const useConfigStore = create<ConfigStore>()(persist(
         configModel: null,
         autoFetchGroupId: null,
         shouldPromptContinue: false,
-        updateConfig: (key, value) => set((state) => ({ config: { ...state.config, [key]: value } })),
+        updateConfig: (key, value) => {
+            set((state) => ({ config: { ...state.config, [key]: value } }));
+            if (storage.kind === "cloud" && ["textModel", "imageModel", "audioModel", "videoModel"].includes(key)) {
+                void channelWrites.save(useConfigStore.getState().config.channels).catch(() => toast.error("默认模型尚未保存，请检查渠道设置"));
+            }
+        },
         isAiConfigReady: (config, model) => !getModelConfigIssue(config, model),
         openConfigDialog: (shouldPromptContinue = false, tab = "builtin:channels", configModel: string | null = null) => set({ isConfigOpen: true, shouldPromptContinue, configSelection: { tab }, configModel }),
         setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen, configModel: null }),
@@ -184,7 +190,9 @@ export const useConfigStore = create<ConfigStore>()(persist(
     }),
     {
         name: CONFIG_STORE_KEY,
-        storage: createJSONStorage(() => localStorage),
+        storage: createJSONStorage(() => storage.kind === "cloud" ? {
+            getItem: () => null, setItem: () => undefined, removeItem: () => undefined,
+        } : localStorage),
         version: 3,
         partialize: (state) => ({ config: { ...state.config, channels: [], models: [], apiKey: "", baseUrl: "" } }),
         merge: (persisted, current) => ({ ...current, config: { ...defaultConfig, ...(persisted as Pick<ConfigStore, "config"> | undefined)?.config, channels: [], models: [] } }),
@@ -208,8 +216,8 @@ export function normalizeChannelModels(models: ChannelModel[]): ChannelModel[] {
     }).map((model) => ({ ...model, scriptId: model.scriptId ?? defaultCallScriptId(model.name, model.capability) }));
 }
 
-export function createModelGroup({ id = nanoid(), name = "新分组", apiKey = "", hasApiKey = false, models = [] }: Partial<ModelGroup> = {}): ModelGroup {
-    return { id, name, apiKey, hasApiKey, models: normalizeChannelModels(models) };
+export function createModelGroup({ id = nanoid(), name = "新分组", apiKey = "", hasApiKey = false, models = [], listFormat, keyHint }: Partial<ModelGroup> = {}): ModelGroup {
+    return { id, name, apiKey, hasApiKey, models: normalizeChannelModels(models), ...(listFormat && { listFormat }), ...(keyHint && { keyHint }) };
 }
 
 export function createModelChannel({ id = nanoid(), name = "新渠道", baseUrl = "", groups = [] }: Partial<ModelChannel> = {}): ModelChannel {
@@ -287,8 +295,8 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
 export async function loadChannelConfig() {
     const saved = await channels.load();
     const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
-    useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
-    void importChannelFromUrl();
+    useConfigStore.setState((state) => ({ config: withChannels({ ...state.config, ...channels.defaults }, initial.map(createModelChannel)) }));
+    if (storage.kind !== "cloud") void importChannelFromUrl();
 }
 
 /** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */

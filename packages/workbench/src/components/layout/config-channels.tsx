@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
 import { useState } from "react";
+import { storage } from "@workbench/services/storage/runtime";
 import { toast } from "sonner";
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
 import { channelSponsors, type ChannelSponsor } from "@workbench/constant/channel-sponsors";
@@ -17,6 +18,8 @@ import "./config-network.css";
 
 export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     const config = useConfigStore((state) => state.config);
+    const cloud = storage.kind === "cloud";
+    const [address, setAddress] = useState<{ id: string; url: string }>();
     const requestedSelection = useConfigStore((state) => state.configSelection);
     const channels = config.channels;
     const selectedChannel = channels.find((channel) => channel.id === requestedSelection.channelId) ?? channels[0];
@@ -40,6 +43,10 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     };
     const applySponsor = (sponsor: ChannelSponsor) => {
         if (!selectedChannel) return;
+        if (cloud && selectedChannel.groups.some(group => group.hasApiKey || group.apiKey)) {
+            toast.error("更换服务地址前，请移除当前渠道各分组的密钥。", workbenchMessageOptions.error);
+            return;
+        }
         const current = useConfigStore.getState().config.channels.find((channel) => channel.id === selectedChannel.id) ?? selectedChannel;
         updateChannel({ ...current, name: sponsor.name, baseUrl: sponsor.baseUrl });
         toast.success(`当前已切换到「${sponsor.name}」赞助商渠道`, { ...workbenchMessageOptions.success, id: "channel-sponsor" });
@@ -103,7 +110,21 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
                 {selectedChannel ? <div className="settings-network generation-workspace-controls shrink-0 border-b border-(--channel-line) p-4">
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                         <label className="grid min-w-0 gap-1.5 text-xs font-medium">渠道名称<Input className="settings-network-field text-sm! font-normal!" value={selectedChannel.name} onChange={(event) => updateChannel({ ...selectedChannel, name: event.target.value })} /></label>
-                        <label className="grid min-w-0 gap-1.5 text-xs font-medium">服务地址<Input className="settings-network-field text-sm! font-normal!" value={selectedChannel.baseUrl} onChange={(event) => updateChannel({ ...selectedChannel, baseUrl: event.target.value })} placeholder="https://api.example.com" /></label>
+                        <label className="grid min-w-0 gap-1.5 text-xs font-medium">服务地址<Input className="settings-network-field text-sm! font-normal!"
+                            value={address?.id === selectedChannel.id ? address.url : selectedChannel.baseUrl}
+                            readOnly={cloud && selectedChannel.groups.some(group => group.hasApiKey || !!group.apiKey)}
+                            onChange={event => cloud ? setAddress({ id: selectedChannel.id, url: event.target.value }) : updateChannel({ ...selectedChannel, baseUrl: event.target.value })}
+                            onBlur={() => {
+                                if (address?.id !== selectedChannel.id) return;
+                                setAddress(undefined);
+                                const baseUrl = address.url.trim();
+                                if (baseUrl && (!URL.canParse(baseUrl) || new URL(baseUrl).protocol !== "https:" || /[?#@]/.test(baseUrl))) {
+                                    toast.error("请填写不含凭据和查询参数的 HTTPS 服务地址。", workbenchMessageOptions.error);
+                                    return;
+                                }
+                                updateChannel({ ...selectedChannel, baseUrl });
+                            }} placeholder="https://api.example.com" /></label>
+                        {cloud && <p className="col-span-full text-xs text-(--channel-secondary)">密钥保存在服务器。更换服务地址前，请先移除所有分组的密钥。生成时会将提示词和选中的参考素材发送到该服务。</p>}
                     </div>
                 </div> : null}
                 {!newChannel ? <div data-channel-navigation className="settings-network generation-workspace-controls shrink-0 border-b border-(--channel-line) p-3 lg:hidden">

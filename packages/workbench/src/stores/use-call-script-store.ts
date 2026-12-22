@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { storage } from "@workbench/services/storage/runtime";
 import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
 import type { CallScript } from "@infinite-canvas/shared/models";
+import { cloudScripts } from "@infinite-canvas/shared/wayvia";
 
 type ScriptDirectory = {
     scripts: CallScript[];
@@ -66,5 +67,6 @@ export function setPluginCallScripts(pluginScripts: CallScript[]) {
 }
 
 export function listCallScripts(saved: CallScript[] = useCallScriptStore.getState().scripts, removedBuiltinIds: string[] = useCallScriptStore.getState().removedBuiltinIds, pluginScripts: CallScript[] = useCallScriptStore.getState().pluginScripts): CallScript[] {
+    if (storage.kind === "cloud") return builtinCallScripts.filter(script => cloudScripts.some(id => script.id === id));
     return [...builtinCallScripts.filter((script) => !removedBuiltinIds.includes(script.id)), ...pluginScripts, ...saved];
 }

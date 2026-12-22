@@ -27,7 +27,7 @@ overview.get("/overview", async (req, res) => {
             'previews', coalesce(m.previews,0), 'pending', coalesce(m.pending,0), 'bytes', coalesce(m.bytes,0)::text
         ) ORDER BY m.bytes DESC NULLS LAST, u.username), '[]') AS usage
     FROM canvas.users u LEFT JOIN projects p ON u.id = p.user_id LEFT JOIN media m ON u.id = m.user_id`);
-    res.json({ ...data, storageConfigured: !!process.env.CANVAS_MASTER_KEY_FILE });
+    res.json({ ...data, storageConfigured: !!(process.env.CANVAS_MASTER_KEY_FILE && process.env.CANVAS_S3_ORIGINS) });
 });
 
 overview.get("/audit-logs", async (req, res) => {

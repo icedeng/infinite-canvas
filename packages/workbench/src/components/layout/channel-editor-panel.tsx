@@ -14,6 +14,8 @@ import { ModelIcon } from "@workbench/components/model-icon";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
 import { channels } from "@workbench/services/channels/runtime";
+import { storage } from "@workbench/services/storage/runtime";
+import { cloudScripts } from "@infinite-canvas/shared/wayvia";
 import { channelWrites, createModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { modelCapabilities } from "@infinite-canvas/shared/models";
@@ -34,12 +36,14 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
     const searchInput = useRef<HTMLInputElement>(null);
     const [selected, setSelected] = useState(() => new Set<string>());
     const [manual, setManual] = useState("");
-    const [listFormat, setListFormat] = useState<ModelListFormat>("openai");
+    const cloud = storage.kind === "cloud";
+    const [localFormat, setListFormat] = useState<ModelListFormat>("openai");
     const [loading, setLoading] = useState(false);
     const [fetched, setFetched] = useState<FetchedModelList | null>(null);
     const request = useRef<AbortController | null>(null);
     const [callTarget, setCallTarget] = useState<{ model: ChannelModel; trigger: HTMLButtonElement } | null>(null);
     const group = channel.groups.find((item) => item.id === groupId);
+    const listFormat = cloud ? group?.listFormat ?? "openai" : localFormat;
     const keyInputId = useId();
     const [keyDraft, setKeyDraft] = useState<string>();
     const visibleModels = group?.models.filter((model) => model.name.toLowerCase().includes(search.toLowerCase()));
@@ -111,7 +115,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                 toast.success(`已拉取 ${models.length} 个模型`, workbenchMessageOptions.success);
             }
         } catch (error) {
-            if (!controller.signal.aborted) toast.error(error instanceof ModelExecutionError ? modelErrorMessages[error.code] : error instanceof StorageError ? error.message : modelErrorMessages.MODEL_LIST_FAILED, workbenchMessageOptions.error);
+            if (!controller.signal.aborted) toast.error(error instanceof ModelExecutionError ? error.detail ?? modelErrorMessages[error.code] : error instanceof StorageError ? error.message : modelErrorMessages.MODEL_LIST_FAILED, workbenchMessageOptions.error);
         } finally {
             if (!controller.signal.aborted) setLoading(false);
         }
@@ -119,7 +123,10 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
 
     const keyField = <div className="grid min-w-0 flex-1 gap-1.5">
         <div className="flex h-6 items-center">
-            <label htmlFor={keyInputId} className="text-xs font-medium">API Key</label>
+            <label htmlFor={keyInputId} className="text-xs font-medium">API Key {cloud && group?.keyHint}</label>
+            {cloud && group?.hasApiKey && <ChannelRemoveConfirmation question="移除此分组的密钥？" description="已配置的模型会保留，重新填写密钥后才能调用。" action="移除" onConfirm={() => patchGroup({ apiKey: "", hasApiKey: false })}>
+                <SettingsButton type="button" variant="ghost" size="xs" className="ml-auto text-destructive">移除密钥</SettingsButton>
+            </ChannelRemoveConfirmation>}
         </div>
         <SettingsPasswordInput id={keyInputId} label="密钥" value={keyDraft ?? group?.apiKey ?? ""} onChange={(event) => setKeyDraft(event.target.value)} onBlur={() => {
             if (keyDraft !== undefined && keyDraft !== (group?.apiKey ?? "")) patchGroup({ apiKey: keyDraft, hasApiKey: Boolean(keyDraft) });
@@ -128,7 +135,7 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
     </div>;
     const formatControl = <div className="flex shrink-0 items-center gap-2">
         <span className="whitespace-nowrap text-(--channel-secondary)">列表格式</span>
-        <Select value={listFormat} onValueChange={(value) => setListFormat(value as ModelListFormat)} disabled={loading}>
+        <Select value={listFormat} onValueChange={(value) => cloud ? patchGroup({ listFormat: value as ModelListFormat }) : setListFormat(value as ModelListFormat)} disabled={loading}>
             <SelectTrigger aria-label="列表格式" className={`${styles.channelSelect} w-40 flex-none!`}><SelectValue /></SelectTrigger>
             <SelectContent>
                 <SelectItem value="openai">/v1/models</SelectItem>
@@ -198,11 +205,14 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                                                 <ModelIcon model={model.name} className="size-5" />
                                                 <span className="min-w-0 truncate text-sm font-semibold" title={model.name}>{model.name}</span>
                                             </span>
-                                            <SettingsButton type="button" size="xs" variant="ghost" className="min-w-0 justify-start" style={script ? undefined : { color: "var(--channel-warning)" }} aria-haspopup="dialog" aria-label={`${model.name} 选择调用方式`} title={script?.name ?? "选择调用方式"} onClick={(event) => setCallTarget({ model, trigger: event.currentTarget })}>
+                                            {cloud ? <Select value={model.scriptId} onValueChange={scriptId => updateModel({ ...model, scriptId })} disabled={model.capability !== "text"}>
+                                                <SelectTrigger aria-label={`${model.name} 选择调用方式`} className="w-full min-w-0"><SelectValue placeholder="云端暂不支持" /></SelectTrigger>
+                                                <SelectContent>{cloudScripts.map(id => <SelectItem key={id} value={id}>{id === "openai-text" ? "Responses" : "Chat Completions"}</SelectItem>)}</SelectContent>
+                                            </Select> : <SettingsButton type="button" size="xs" variant="ghost" className="min-w-0 justify-start" style={script ? undefined : { color: "var(--channel-warning)" }} aria-haspopup="dialog" aria-label={`${model.name} 选择调用方式`} title={script?.name ?? "选择调用方式"} onClick={(event) => setCallTarget({ model, trigger: event.currentTarget })}>
                                                 {script?.logo ? <img src={script.logo} alt="" className={`size-4 shrink-0 object-contain ${script.invertInDark ? "dark:invert" : ""}`} /> : script ? <CodeXml aria-hidden="true" className="size-4 shrink-0" /> : <CircleAlert aria-hidden="true" className="size-4 shrink-0" />}
                                                 <span className="min-w-0 flex-1 truncate text-left text-xs">{script?.name ?? "选择调用方式"}</span>
                                                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
-                                            </SettingsButton>
+                                            </SettingsButton>}
                                             <ChannelSegments label={`${model.name} 的用途`} options={modelCapabilities} labels={modelCapabilityLabels} value={model.capability} onChange={(capability) => updateModel({ ...model, capability, scriptId: defaultCallScriptId(model.name, capability) })} />
                                             <ChannelRemoveConfirmation question={`移除模型「${model.name}」？`} action="移除" fallbackFocus={searchInput} onConfirm={() => removeModels(new Set([model.name]))}>
                                                 <SettingsButton type="button" variant="ghost" size="xs" className={styles.channelDelete} aria-label={`移除模型 ${model.name}`}><Trash2 aria-hidden className="size-3.5" />移除</SettingsButton>

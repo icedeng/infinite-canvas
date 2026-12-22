@@ -1,0 +1,72 @@
+import { lookup } from "node:dns/promises";
+import { request } from "node:https";
+import type { IncomingMessage } from "node:http";
+import { once } from "node:events";
+import ipaddr from "ipaddr.js";
+import { isPublicMediaUrl } from "@infinite-canvas/model-runtime/object-storage";
+import type { ModelPolicy } from "@infinite-canvas/shared/wayvia";
+import { db } from "./db.js";
+import { ApiError } from "./session.js";
+
+export function modelBase(value: string) {
+    const invalid = new ApiError(400, "渠道需使用公网 HTTPS 地址，不能包含凭据、查询参数或非标准端口");
+    if (!isPublicMediaUrl(value)) throw invalid;
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.port || url.search || url.hash || url.hostname.endsWith(".")
+        || !/^[a-z0-9.-]+$/.test(url.hostname) || ipaddr.isValid(url.hostname)) throw invalid;
+    return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+export async function readPolicy() {
+    const { rows: [policy] } = await db.query<ModelPolicy>(`SELECT version, allow_hosts AS "allowHosts", deny_hosts AS "denyHosts",
+        disabled_models AS "disabledModels", disabled_scripts AS "disabledScripts" FROM canvas.model_policy`);
+    if (!policy) throw new ApiError(503, "模型访问策略未初始化");
+    return policy;
+}
+
+export function checkPolicy(policy: ModelPolicy, base: string, model?: string, scriptId?: string) {
+    const host = new URL(modelBase(base)).hostname;
+    if (policy.denyHosts.includes(host) || (policy.allowHosts.length && !policy.allowHosts.includes(host))
+        || (model && policy.disabledModels.includes(model)) || (scriptId && policy.disabledScripts.includes(scriptId))) {
+        throw new ApiError(403, "该渠道、模型或调用方式已被管理员停用");
+    }
+}
+
+export function operationSignal(seconds: number | undefined, disconnect: AbortSignal) {
+    if (!seconds) throw new ApiError(503, "管理员尚未设置该模型操作的超时时间");
+    return AbortSignal.any([disconnect, AbortSignal.timeout(seconds * 1000)]);
+}
+
+// 固定实际连接的地址，同时保留原域名用于 TLS 证书校验。禁止继承代理或跟随跳转。
+export async function upstream(url: URL, key: string, signal: AbortSignal, body?: object, gemini = false) {
+    modelBase(url.href);
+    signal.throwIfAborted();
+    const addresses = await Promise.race([
+        lookup(url.hostname, { all: true }),
+        once(signal, "abort").then(() => { throw signal.reason; }),
+    ]);
+    if (!addresses.length || addresses.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
+        throw new ApiError(403, "模型服务地址不在允许的公网范围内");
+    }
+    signal.throwIfAborted();
+    const req = request({
+        hostname: addresses[0].address, servername: url.hostname, agent: false, signal,
+        path: url.pathname, method: body ? "POST" : "GET",
+        headers: {
+            Host: url.host, "Content-Type": "application/json",
+            ...(gemini ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` }),
+        },
+    });
+    const response = once(req, "response");
+    req.on("error", () => { /* 响应头到达后的中断由响应流处理。 */ });
+    req.end(body ? JSON.stringify(body) : undefined);
+    const [result] = await response as [IncomingMessage];
+    const status = result.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+        result.destroy();
+        if (status === 401 || status === 403) throw new ApiError(422, "上游鉴权失败，请检查分组密钥及权限");
+        if (status === 429) throw new ApiError(429, "上游限流或额度不足");
+        throw new ApiError(502, `模型服务请求失败（HTTP ${status}）`);
+    }
+    return result;
+}

@@ -27,6 +27,12 @@ app.use("/api/canvas/auth", auth);
 app.use("/api/canvas/admin/users", users);
 app.use("/api/canvas/admin", overview);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
+    await db.query("SELECT 1 FROM canvas.channel_settings, canvas.channel_keys, canvas.model_policy LIMIT 0");
+    const { channels, policies } = await import("./channels.js");
+    app.use("/api/canvas/channels", channels);
+    app.use("/api/canvas/admin/model-policies", policies);
+}
+if (process.env.CANVAS_MASTER_KEY_FILE && process.env.CANVAS_S3_ORIGINS) {
     await db.query("SELECT 1 FROM canvas.storage_profiles, canvas.assets LIMIT 0");
     const { profiles } = await import("./profiles.js");
     const { assets } = await import("./assets.js");

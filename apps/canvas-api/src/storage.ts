@@ -1,5 +1,5 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { seal, unseal } from "./vault.js";
 import { S3Client, GetObjectCommand, PutObjectCommand, CopyObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { fileTypeFromStream } from "file-type";
@@ -17,7 +17,6 @@ const settings = z.object({
     CANVAS_READ_SECONDS: positive,
     CANVAS_MAX_UPLOAD_BYTES: positive,
 }).parse(process.env);
-const master = Buffer.from(z.string().regex(/^[a-f0-9]{64}$/i).parse(readFileSync(settings.CANVAS_MASTER_KEY_FILE, "utf8").trim()), "hex");
 const origins = settings.CANVAS_S3_ORIGINS.split(",").map(value => value.trim());
 const required = z.string().trim().min(1);
 const credentials = z.object({ accessKeyId: required, secretAccessKey: required });
@@ -42,19 +41,11 @@ export const fields = `p.id, p.name, p.endpoint, p.region, p.bucket, p.prefix, p
 export const uploadLimit = settings.CANVAS_MAX_UPLOAD_BYTES;
 
 export function encryptCredentials(id: string, value: z.infer<typeof credentials>) {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", master, nonce);
-    cipher.setAAD(Buffer.from(id));
-    const data = Buffer.concat([cipher.update(JSON.stringify(credentials.parse(value))), cipher.final()]);
-    return Buffer.concat([nonce, cipher.getAuthTag(), data]).toString("base64");
+    return seal(id, JSON.stringify(credentials.parse(value)));
 }
 
 export function readCredentials(profile: StoredProfile) {
-    const value = Buffer.from(profile.credentials, "base64");
-    const cipher = createDecipheriv("aes-256-gcm", master, value.subarray(0, 12));
-    cipher.setAAD(Buffer.from(profile.id));
-    cipher.setAuthTag(value.subarray(12, 28));
-    return credentials.parse(JSON.parse(Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]).toString()));
+    return credentials.parse(JSON.parse(unseal(profile.id, profile.credentials)));
 }
 
 export async function profile(id: string) {

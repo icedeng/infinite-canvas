@@ -7,8 +7,8 @@ export function bindAccount(id: string) {
     accountId = id;
 }
 
-export async function canvasApi<T>(path: string, body?: object): Promise<T> {
-    const response = await fetch(`/api/canvas${path}`, {
+export async function canvasRequest(path: string, body?: object, signal?: AbortSignal | null) {
+    return fetch(`/api/canvas${path}`, {
         method: body ? "POST" : "GET",
         headers: {
             ...(body && { "Content-Type": "application/json" }),
@@ -16,7 +16,12 @@ export async function canvasApi<T>(path: string, body?: object): Promise<T> {
         },
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
+        signal,
     });
+}
+
+export async function canvasApi<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+    const response = await canvasRequest(path, body, signal);
     if (response.status === 204) return undefined as T;
     if (!response.headers.get("content-type")?.includes("application/json")) {
         throw new CanvasApiError(response.status, "画布服务暂不可用，请检查 API 连接");

@@ -37,7 +37,7 @@ const allTabs: SettingsTab[] = [
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
-].filter((tab) => !tab.hidden);
+].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences"].includes(tab.id)));
 
 function AppConfigPanel() {
     const configInputRef = useRef<HTMLInputElement>(null);
@@ -116,7 +116,7 @@ function AppConfigPanel() {
                     })}
                 </Tabs.List>
             </LayoutGroup>
-            <div className="mt-4 shrink-0 border-t border-(--channel-line) pt-3">
+            {network.kind !== "cloud" && <div className="mt-4 shrink-0 border-t border-(--channel-line) pt-3">
                 <div className="grid grid-cols-2 sm:gap-1">
                     <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导入配置" aria-label="导入配置" onClick={() => configInputRef.current?.click()}><Upload aria-hidden className="size-4" /><span className="hidden sm:inline">导入</span></Button>
                     <Button type="button" variant="ghost" className="h-9 min-w-0 px-1 sm:px-2" title="导出配置" aria-label="导出配置" onClick={() => {
@@ -124,7 +124,7 @@ function AppConfigPanel() {
                     }}><Download aria-hidden className="size-4" /><span className="hidden sm:inline">导出</span></Button>
                 </div>
                 <p className="m-0 hidden pt-2 text-center text-xs leading-5 whitespace-nowrap text-(--channel-tertiary) sm:block">含密钥，请妥善保管</p>
-            </div>
+            </div>}
         </div>
         <Tabs.Content key={activeId} value={activeId} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {current.page ? <FadeContent y={6} duration={0.2} className="flex min-h-0 flex-1 flex-col overflow-hidden">

@@ -1,6 +1,8 @@
 import type { ModelChannel, ModelGroup, ModelListFormat } from "@infinite-canvas/shared/channels";
+import type { ChannelDefaults } from "@infinite-canvas/shared/wayvia";
 
 export interface ChannelAdapter {
+    defaults?: ChannelDefaults;
     load(): Promise<ModelChannel[] | null>;
     save(channels: ModelChannel[]): Promise<ModelChannel[]>;
     listModels(channel: ModelChannel, group: ModelGroup, format: ModelListFormat, signal?: AbortSignal): Promise<string[]>;

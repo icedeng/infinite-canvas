@@ -1,5 +1,20 @@
 import { z } from "zod";
 import type { CanvasDocument } from "./canvas/schema/canvas.js";
+import type { ModelChannel } from "./channels.js";
+
+export const cloudScripts = ["openai-text", "openai-chat-text"] as const;
+export const channelDefaults = z.object({
+    textModel: z.string(), imageModel: z.string(), videoModel: z.string(), audioModel: z.string(),
+}).partial().strict();
+export type ChannelDefaults = z.infer<typeof channelDefaults>;
+export type CloudChannels = { channels: ModelChannel[]; revision: number; defaults: ChannelDefaults };
+export type ModelPolicy = {
+    version: number;
+    allowHosts: string[];
+    denyHosts: string[];
+    disabledModels: string[];
+    disabledScripts: string[];
+};
 
 export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u);
 export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote"]);

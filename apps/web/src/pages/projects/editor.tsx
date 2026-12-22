@@ -3,6 +3,8 @@ import { createBrowserRouter, RouterProvider, useBlocker } from "react-router-do
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { serializeCanvasDocument } from "@infinite-canvas/shared/storage-data";
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
+import { AppConfigModal } from "@infinite-canvas/workbench/components/layout/app-config-modal";
+import { channelWrites } from "@workbench/stores/use-config-store";
 import CanvasProjectPage from "@infinite-canvas/workbench/pages/canvas/project";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
@@ -11,7 +13,7 @@ function EditorRoute() {
     const blocker = useBlocker(({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname);
     useEffect(() => {
         if (blocker.state !== "blocked") return;
-        void useCanvasStore.getState().flush().then(() => location.assign("/canvas"), () => blocker.reset());
+        void Promise.all([useCanvasStore.getState().flush(), channelWrites.flush()]).then(() => location.assign("/canvas"), () => blocker.reset());
     }, [blocker]);
     return <CanvasProjectPage />;
 }
@@ -27,7 +29,7 @@ export function CloudEditor({ projectId, error }: { projectId: string; error: st
     useEffect(() => {
         const beforeUnload = (event: BeforeUnloadEvent) => {
             const state = useCanvasStore.getState().saveStatus[projectId];
-            if (state && state !== "saved") {
+            if (channelWrites.saving || (state && state !== "saved")) {
                 event.preventDefault();
                 event.returnValue = "";
             }
@@ -67,6 +69,7 @@ export function CloudEditor({ projectId, error }: { projectId: string; error: st
         {(loadError || hydrated) && <div className="flex gap-2"><Button onClick={() => location.reload()}>重新加载</Button><Button asChild variant="outline"><a href="/canvas">我的画布</a></Button></div>}
     </main>;
     return <AppProviders>
+        <AppConfigModal noticeOpen={false} />
         <div className="flex h-dvh flex-col bg-background text-foreground">
             {status === "error" && <div role="alert" className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
                 <span className="mr-auto">未保存 · {error || "请检查网络或浏览器存储"} {problem}</span>

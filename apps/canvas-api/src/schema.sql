@@ -108,3 +108,29 @@ CREATE TABLE IF NOT EXISTS canvas.library_assets (
     PRIMARY KEY (user_id, asset_id),
     FOREIGN KEY (user_id, asset_id) REFERENCES canvas.assets(user_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS canvas.channel_settings (
+    user_id uuid PRIMARY KEY REFERENCES canvas.users,
+    channels jsonb NOT NULL,
+    defaults jsonb NOT NULL DEFAULT '{}',
+    revision integer NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS canvas.channel_keys (
+    user_id uuid NOT NULL REFERENCES canvas.channel_settings,
+    group_id text NOT NULL,
+    channel_id text NOT NULL,
+    base_url text NOT NULL,
+    credential text NOT NULL,
+    version uuid NOT NULL DEFAULT gen_random_uuid(),
+    PRIMARY KEY (user_id, group_id)
+);
+CREATE TABLE IF NOT EXISTS canvas.model_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    version integer NOT NULL DEFAULT 1,
+    allow_hosts text[] NOT NULL DEFAULT '{}',
+    deny_hosts text[] NOT NULL DEFAULT '{}',
+    disabled_models text[] NOT NULL DEFAULT '{}',
+    disabled_scripts text[] NOT NULL DEFAULT '{}'
+);
+INSERT INTO canvas.model_policy DEFAULT VALUES ON CONFLICT DO NOTHING;

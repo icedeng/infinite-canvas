@@ -33,6 +33,8 @@ export type ModelGroup = {
      * 本地服务已保存密钥，页面不会收到其原文。
      */
     hasApiKey?: boolean;
+    listFormat?: ModelListFormat;
+    keyHint?: string;
     /**
      * 本分组可用的模型及各自的调用脚本。
      */
@@ -69,6 +71,7 @@ export const channelsSchema = z.array(z.object({
     id: z.string(), name: z.string(), baseUrl: z.string(),
     groups: z.array(z.object({
         id: z.string(), name: z.string(), apiKey: z.string(), hasApiKey: z.boolean().optional(),
+        listFormat: z.enum(["openai", "gemini"]).optional(), keyHint: z.string().optional(),
         models: z.array(z.object({
             name: z.string(), capability: z.enum(modelCapabilities), scriptId: z.string().optional(),
             agentSettings: z.object({ contextWindow: z.number().optional(), reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]).optional(), autoCompact: z.boolean().optional() }).optional(),

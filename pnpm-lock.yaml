@@ -206,6 +206,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1194.0
         version: 3.1194.0
+      '@infinite-canvas/model-runtime':
+        specifier: workspace:*
+        version: link:../../packages/model-runtime
       '@infinite-canvas/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -215,12 +218,18 @@ importers:
       cookie:
         specifier: ^1.1.1
         version: 1.1.1
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
       express:
         specifier: ^5.1.0
         version: 5.2.1(supports-color@7.2.0)
       file-type:
         specifier: ^22.4.0
         version: 22.4.0(supports-color@7.2.0)
+      ipaddr.js:
+        specifier: 2.5.0
+        version: 2.5.0
       pg:
         specifier: ^8.16.3
         version: 8.23.1
