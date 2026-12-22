@@ -17,7 +17,7 @@ export async function uploadMediaFile(input: string | Blob, prefix = "file", sig
     const asset = typeof input === "string" ? storedAssetFromUrl(input) : undefined;
     let blob: Blob;
     if (typeof input === "string") {
-        try { blob = await readMediaBlob(undefined, input, { signal }); }
+        try { blob = await readMediaBlob(storage.kind === "cloud" && asset?.collection === "media" ? asset.key : undefined, input, { signal }); }
         catch { signal?.throwIfAborted(); throw new ModelExecutionError("MODEL_RESULT_MISSING"); }
     } else blob = input;
     signal?.throwIfAborted();

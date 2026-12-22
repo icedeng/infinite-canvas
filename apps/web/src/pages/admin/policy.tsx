@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { cloudScripts, type ModelPolicy } from "@infinite-canvas/shared/wayvia";
+import { cloudScripts, cloudScriptLabels, type ModelPolicy } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const path = "/admin/model-policies";
@@ -53,7 +53,7 @@ export function PolicyPage() {
                 <legend className="pt-4 font-medium">停用的调用方式</legend>
                 {cloudScripts.map(id => <label className="flex items-center gap-2" key={id}>
                     <input type="checkbox" name="disabledScripts" value={id} defaultChecked={policy.disabledScripts.includes(id)} />
-                    {id === "openai-text" ? "Responses" : "Chat Completions"}
+                    {cloudScriptLabels[id]}
                 </label>)}
             </fieldset>
             <label className="grid gap-3 py-5 text-sm sm:grid-cols-2">

@@ -181,3 +181,36 @@ CREATE TABLE IF NOT EXISTS canvas.chat_assets (
     FOREIGN KEY (user_id,thread_id) REFERENCES canvas.chat_threads(user_id,thread_id),
     FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
 );
+
+CREATE TABLE IF NOT EXISTS canvas.media_jobs (
+    task_id uuid PRIMARY KEY,
+    user_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    input jsonb NOT NULL,
+    key_version uuid NOT NULL,
+    profile_id uuid NOT NULL REFERENCES canvas.storage_profiles,
+    lease uuid,
+    lease_until timestamptz,
+    next_run timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    remote_id text,
+    sources jsonb,
+    suspended boolean NOT NULL DEFAULT false,
+    UNIQUE (user_id,client_id),
+    FOREIGN KEY (user_id,task_id) REFERENCES canvas.generation_tasks(user_id,id)
+);
+CREATE INDEX IF NOT EXISTS due_media ON canvas.media_jobs(next_run) WHERE NOT suspended;
+CREATE TABLE IF NOT EXISTS canvas.media_inputs (
+    task_id uuid NOT NULL REFERENCES canvas.media_jobs,
+    user_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (task_id, asset_id),
+    FOREIGN KEY (user_id,task_id) REFERENCES canvas.generation_tasks(user_id,id),
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
+);
+CREATE TABLE IF NOT EXISTS canvas.queue_control (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    paused boolean NOT NULL DEFAULT false
+);
+INSERT INTO canvas.queue_control DEFAULT VALUES ON CONFLICT DO NOTHING;
+ALTER TABLE canvas.queue_control ADD COLUMN IF NOT EXISTS accepting boolean NOT NULL DEFAULT true;

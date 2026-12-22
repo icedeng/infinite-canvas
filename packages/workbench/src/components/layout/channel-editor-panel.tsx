@@ -15,7 +15,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { defaultCallScriptId, detectChannelModel } from "@workbench/lib/model-utils";
 import { channels } from "@workbench/services/channels/runtime";
 import { storage } from "@workbench/services/storage/runtime";
-import { cloudScripts } from "@infinite-canvas/shared/wayvia";
+import { cloudScripts, cloudScriptLabels } from "@infinite-canvas/shared/wayvia";
 import { channelWrites, createModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
 import { listCallScripts, useCallScriptStore } from "@workbench/stores/use-call-script-store";
 import { modelCapabilities } from "@infinite-canvas/shared/models";
@@ -85,7 +85,12 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
     };
     const addModels = (names: string[]) => {
         const current = useConfigStore.getState().config.channels.find((item) => item.id === channel.id)!;
-        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...names.filter((name) => !item.models.some((model) => model.name === name)).map(detectChannelModel)] } : item) });
+        const currentGroup = current.groups.find(item => item.id === groupId);
+        const additions = names.filter(name => !currentGroup?.models.some(item => item.name === name)).map(name => {
+            const model = detectChannelModel(name);
+            return cloud && model.capability === "audio" ? { ...model,scriptId: "openai-audio" } : model;
+        });
+        onChange({ ...current, groups: current.groups.map((item) => item.id === groupId ? { ...item, models: [...item.models, ...additions] } : item) });
         setSearch("");
     };
     const addManual = () => {
@@ -205,15 +210,15 @@ export function ChannelEditorPanel({ channel, groupId, onChange, newChannel, spo
                                                 <ModelIcon model={model.name} className="size-5" />
                                                 <span className="min-w-0 truncate text-sm font-semibold" title={model.name}>{model.name}</span>
                                             </span>
-                                            {cloud ? <Select value={model.scriptId} onValueChange={scriptId => updateModel({ ...model, scriptId })} disabled={model.capability !== "text"}>
-                                                <SelectTrigger aria-label={`${model.name} 选择调用方式`} className="w-full min-w-0"><SelectValue placeholder="云端暂不支持" /></SelectTrigger>
-                                                <SelectContent>{cloudScripts.map(id => <SelectItem key={id} value={id}>{id === "openai-text" ? "Responses" : "Chat Completions"}</SelectItem>)}</SelectContent>
+                                            {cloud ? <Select value={script?.id ?? ""} onValueChange={scriptId => updateModel({ ...model, scriptId })}>
+                                                <SelectTrigger aria-label={`${model.name} 选择调用方式`} className="w-full min-w-0"><SelectValue placeholder="请选择云端协议" /></SelectTrigger>
+                                                <SelectContent>{cloudScripts.filter(id => scripts.some(item => item.id === id && item.capability === model.capability)).map(id => <SelectItem key={id} value={id}>{cloudScriptLabels[id]}</SelectItem>)}</SelectContent>
                                             </Select> : <SettingsButton type="button" size="xs" variant="ghost" className="min-w-0 justify-start" style={script ? undefined : { color: "var(--channel-warning)" }} aria-haspopup="dialog" aria-label={`${model.name} 选择调用方式`} title={script?.name ?? "选择调用方式"} onClick={(event) => setCallTarget({ model, trigger: event.currentTarget })}>
                                                 {script?.logo ? <img src={script.logo} alt="" className={`size-4 shrink-0 object-contain ${script.invertInDark ? "dark:invert" : ""}`} /> : script ? <CodeXml aria-hidden="true" className="size-4 shrink-0" /> : <CircleAlert aria-hidden="true" className="size-4 shrink-0" />}
                                                 <span className="min-w-0 flex-1 truncate text-left text-xs">{script?.name ?? "选择调用方式"}</span>
                                                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
                                             </SettingsButton>}
-                                            <ChannelSegments label={`${model.name} 的用途`} options={modelCapabilities} labels={modelCapabilityLabels} value={model.capability} onChange={(capability) => updateModel({ ...model, capability, scriptId: defaultCallScriptId(model.name, capability) })} />
+                                            <ChannelSegments label={`${model.name} 的用途`} options={modelCapabilities} labels={modelCapabilityLabels} value={model.capability} onChange={(capability) => updateModel({ ...model, capability, scriptId: cloud && capability === "audio" ? "openai-audio" : defaultCallScriptId(model.name, capability) })} />
                                             <ChannelRemoveConfirmation question={`移除模型「${model.name}」？`} action="移除" fallbackFocus={searchInput} onConfirm={() => removeModels(new Set([model.name]))}>
                                                 <SettingsButton type="button" variant="ghost" size="xs" className={styles.channelDelete} aria-label={`移除模型 ${model.name}`}><Trash2 aria-hidden className="size-3.5" />移除</SettingsButton>
                                             </ChannelRemoveConfirmation>

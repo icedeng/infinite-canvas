@@ -1,0 +1,176 @@
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import type { ModelTask } from "@infinite-canvas/shared/model-http";
+import { account, admin, ApiError, recheck } from "./session.js";
+import { connection } from "./channels.js";
+import { db, transaction } from "./db.js";
+
+const positive = z.coerce.number().int().positive();
+export const timing = z.object({
+    CANVAS_MEDIA_WORKERS: positive, CANVAS_MEDIA_SECONDS: positive,
+    CANVAS_LEASE_SECONDS: positive, CANVAS_RENEW_SECONDS: positive,
+    CANVAS_POLL_SECONDS: positive, CANVAS_VIDEO_POLL_SECONDS: positive,
+    CANVAS_MEDIA_RESPONSE_BYTES: positive,
+}).refine(value => value.CANVAS_RENEW_SECONDS < value.CANVAS_LEASE_SECONDS, "续租间隔须小于租期").parse(process.env);
+
+const name = z.string().min(1);
+const uuid = z.string().uuid();
+const target = z.object({ page: z.literal("canvas"), projectId: name, nodeId: name, slotId: name.optional() }).strict();
+const base = z.object({
+    taskId: uuid, target, projectId: name, revision: z.number().int(), groupId: name, model: name, prompt: z.string(),
+}).strict();
+const submission = z.discriminatedUnion("kind", [
+    base.extend({
+        kind: z.literal("image"), scriptId: z.literal("openai-image"), images: z.array(name),
+        options: z.object({
+            count: z.number().int().positive(), size: z.string().optional(), quality: z.string().optional(), background: z.string().optional(),
+        }).strict(),
+    }),
+    base.extend({
+        kind: z.literal("audio"), scriptId: z.literal("openai-audio"),
+        options: z.object({
+            voice: name, format: z.enum(["mp3","wav","opus","aac","flac"]), speed: z.string().refine(v => Number(v) >= 0.25 && Number(v) <= 4),
+            instructions: z.string(),
+        }).strict(),
+    }),
+    base.extend({
+        kind: z.literal("video"), scriptId: z.literal("openai-video"), images: z.array(name).max(1),
+        options: z.object({ seconds: name, size: z.string().nullable() }).strict(),
+    }),
+]);
+export type MediaInput = z.infer<typeof submission>;
+export const media = Router();
+export const queue = Router();
+
+async function snapshot(user: string, id: string) {
+    const { rows: [row] } = await db.query(`SELECT j.client_id,j.input->'target' AS target,j.updated_at,j.suspended,
+        t.kind,t.model,t.status,t.problem,t.created_at,
+        (SELECT json_agg(json_build_object('key',a.storage_key,'collection',a.collection,'mimeType',a.mime) ORDER BY o.ordinal)
+            FROM canvas.task_outputs o JOIN canvas.assets a ON a.user_id=o.user_id AND a.id=o.asset_id
+            WHERE o.task_id=t.id AND o.user_id=t.user_id) AS outputs
+        FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id WHERE j.user_id=$1 AND j.client_id=$2`, [user,id]);
+    if (!row) throw new ApiError(404, "生成任务不存在或未被受理");
+    const status: ModelTask["status"] = ["queued","waiting","archiving","running"].includes(row.status)
+        ? row.suspended ? "paused" : "running"
+        : ["archive_failed","partial"].includes(row.status) ? "paused" : row.status === "unknown" ? "interrupted" : row.status;
+    const task: ModelTask = {
+        taskId: row.client_id, target: row.target, model: row.model, action: row.kind, status,
+        revision: row.updated_at.toISOString(), createdAt: row.created_at.getTime(), updatedAt: row.updated_at.getTime(),
+        result: row.kind === "image" ? row.outputs ?? undefined : row.outputs?.[0],
+        message: row.problem ?? undefined,
+        code: status === "cancelled" ? "MODEL_TASK_CANCELLED" : status === "paused" ? "MODEL_TASK_PAUSED" :
+            status === "interrupted" ? "MODEL_TASK_INTERRUPTED" : status === "failed" ? "MODEL_FAILED" : undefined,
+    };
+    return { ...task, stage: row.status, pollSeconds: timing.CANVAS_POLL_SECONDS };
+}
+
+media.post("/", async (req, res) => {
+    const input = submission.parse(req.body);
+    const { taskId, projectId, target, groupId, revision, model, scriptId, kind } = input;
+    if (target.projectId !== projectId) throw new ApiError(409, "任务目标与当前画布不匹配");
+    const owner = await transaction(async client => {
+        const user = await account(req, client);
+        const existing = await client.query("SELECT input=$3::jsonb AS same FROM canvas.media_jobs WHERE user_id=$1 AND client_id=$2", [user.id,taskId,input]);
+        if (existing.rowCount) {
+            if (!existing.rows[0].same) throw new ApiError(409, "任务标识已用于其他请求");
+            return user.id;
+        }
+        const accepting = await client.query("SELECT 1 FROM canvas.queue_control WHERE accepting FOR SHARE");
+        if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收新媒体任务");
+        const { version } = await connection(user.id, groupId, revision, input, client);
+        const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
+            WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(p.document->'nodes') n,
+                    jsonb_array_elements(n->'metadata'->'tasks') b
+                WHERE n->>'id'=$3 AND b->>'nodeId'=$3 AND b->>'projectId'=$2 AND b->>'taskId'=$4
+                AND b->>'slotId' IS NOT DISTINCT FROM $5
+            ) FOR SHARE`, [user.id,projectId,target.nodeId,taskId,target.slotId]);
+        if (!project) throw new ApiError(409, "请先保存画布及当前任务目标");
+        const { rows: [store] } = await client.query("SELECT id FROM canvas.storage_profiles WHERE status='active' FOR SHARE");
+        if (!store) throw new ApiError(409, "管理员尚未启用对象存储");
+        const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks
+            (user_id,project_id,kind,model,script_id,status,request_id) VALUES ($1,$2,$3,$4,$5,'queued',$6) RETURNING id`,
+        [user.id,projectId,kind,model,scriptId,res.locals.requestId]);
+        await client.query(`INSERT INTO canvas.media_jobs (task_id,user_id,client_id,input,key_version,profile_id)
+            VALUES ($1,$2,$3,$4,$5,$6)`, [task.id,user.id,taskId,input,version,store.id]);
+        if (kind !== "audio" && input.images.length) {
+            const found = await client.query(`INSERT INTO canvas.media_inputs (user_id,task_id,asset_id)
+                SELECT user_id,$2,id FROM canvas.assets WHERE user_id=$1 AND collection='images' AND object_key IS NOT NULL
+                AND storage_key=ANY($3::text[])`, [user.id,task.id,input.images]);
+            if (found.rowCount !== new Set(input.images).size) throw new ApiError(422, "参考图不存在或尚未归档");
+        }
+        return user.id;
+    });
+    res.status(202).json(await snapshot(owner, taskId));
+});
+
+media.get("/", async (req,res) => {
+    const user = await account(req);
+    const { before,count } = z.object({ before: uuid.optional(),count: z.coerce.number().positive().int() }).strict().parse(req.query);
+    const { rows } = await db.query(`SELECT t.id,j.client_id AS "taskId",t.kind,t.model,t.status,t.problem,t.project_id AS "projectId",
+        t.created_at AS "createdAt",j.suspended,
+        coalesce((SELECT json_agg(json_build_object('id',a.id,'mime',a.mime,'ordinal',o.ordinal) ORDER BY o.ordinal)
+            FROM canvas.task_outputs o JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
+            WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
+        FROM canvas.generation_tasks t JOIN canvas.media_jobs j ON j.task_id=t.id
+        WHERE t.user_id=$1 AND ($2::uuid IS NULL OR (t.created_at,t.id) <
+            (SELECT created_at,id FROM canvas.generation_tasks WHERE user_id=$1 AND id=$2))
+        ORDER BY t.created_at DESC,t.id DESC LIMIT $3`, [user.id,before,count+1]);
+    res.json({ items: rows.slice(0,count), next: rows.length > count ? rows[count-1].id : null });
+});
+
+media.get("/:id", async (req, res) => {
+    const user = await account(req);
+    res.json(await snapshot(user.id, uuid.parse(req.params.id)));
+});
+
+async function control(req: Request, res: Response, management: boolean) {
+    const id = uuid.parse(req.params.id);
+    const operation = z.enum(["cancel","resume"]).parse(req.params.action);
+    if (management) await recheck(req, z.object({ password: name }).strict().parse(req.body).password);
+    const result = await transaction(async client => {
+        const actor = await (management ? admin : account)(req, client);
+        const { rows: [job] } = await client.query(`SELECT j.*,t.status FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON t.id=j.task_id
+            WHERE ${management ? "j.task_id=$1" : "j.client_id=$1 AND j.user_id=$2"} FOR UPDATE OF j`,
+        management ? [id] : [id,actor.id]);
+        if (!job) throw new ApiError(404, "未找到可操作的媒体任务");
+        let status: string;
+        let problem: string | undefined;
+        if (operation === "cancel" && ["queued","waiting","running"].includes(job.status)) {
+            status = job.status === "queued" ? "cancelled" : "unknown";
+            problem = status === "unknown" ? "已停止本地处理，上游取消未确认，可能仍会计费。请先到原渠道核实。" : "已取消排队";
+        } else if (operation === "resume" && job.suspended && (job.sources || job.remote_id || (!management && job.status === "queued"))) {
+            status = job.sources ? "archiving" : job.remote_id ? "waiting" : "queued";
+        } else throw new ApiError(409, "当前任务状态不支持此操作");
+        await client.query(`UPDATE canvas.media_jobs SET suspended=false,lease=NULL,lease_until=NULL,next_run=now(),updated_at=now() WHERE task_id=$1`, [job.task_id]);
+        await client.query(`UPDATE canvas.generation_tasks SET status=$2,problem=$3,ended_at=CASE WHEN $4 THEN now() END WHERE id=$1`,
+            [job.task_id,status,problem,operation === "cancel"]);
+        await client.query(`INSERT INTO canvas.audit_logs (actor_id,action,subject_id,resource_id,request_id) VALUES ($1,$2,$3,$4,$5)`,
+            [actor.id,`task.${operation}.${status}`,job.user_id,job.task_id,res.locals.requestId]);
+        return job;
+    });
+    if (management) res.sendStatus(204);
+    else res.json(await snapshot(result.user_id, result.client_id));
+}
+media.post("/:id/:action", (req,res) => control(req,res,false));
+queue.post("/tasks/:id/:action", (req,res) => control(req,res,true));
+queue.get("/queues", async (req,res) => {
+    await admin(req);
+    const { rows: [state] } = await db.query(`SELECT paused,accepting,
+        (SELECT count(*)::int FROM canvas.generation_tasks WHERE kind IN ('image','video','audio')
+            AND status IN ('running','waiting','archiving')) AS running,
+        (SELECT count(*)::int FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id
+            WHERE t.status='queued' AND NOT suspended) AS queued FROM canvas.queue_control`);
+    res.json(state);
+});
+queue.post("/queues", async (req,res) => {
+    const { paused,accepting,password } = z.object({ paused: z.boolean(),accepting: z.boolean(),password: name }).strict().parse(req.body);
+    await recheck(req,password);
+    await transaction(async client => {
+        const actor = await admin(req,client);
+        await client.query("UPDATE canvas.queue_control SET paused=$1,accepting=$2", [paused,accepting]);
+        await client.query("INSERT INTO canvas.audit_logs (actor_id,action,request_id) VALUES ($1,$2,$3)",
+            [actor.id, `queue.${accepting ? "accept" : "closed"}.${paused ? "pause" : "resume"}`,res.locals.requestId]);
+    });
+    res.sendStatus(204);
+});

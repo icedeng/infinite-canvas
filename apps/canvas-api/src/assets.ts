@@ -8,8 +8,9 @@ import { profile, storage, uploadLimit } from "./storage.js";
 export const assets = Router();
 const uuid = z.string().uuid();
 const binding = z.object({ collection: z.enum(["images", "media", "previews"]), key: z.string().min(1) }).strict();
+export const mediaMime = z.string().regex(/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|flac|aac))$/);
 const upload = z.object({
-    mime: z.string().regex(/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|webm|flac|aac))$/),
+    mime: mediaMime,
     bytes: z.number().int().positive(),
     binding: binding.optional(),
 }).strict();

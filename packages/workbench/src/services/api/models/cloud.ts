@@ -1,9 +1,27 @@
 import { createParser } from "eventsource-parser";
-import { ModelExecutionError, type ModelStreamEvent } from "@infinite-canvas/shared/model-http";
-import type { ModelAdapter } from "./types";
+import { assertModelTaskTarget, modelAssetUrl, ModelExecutionError, type ModelAsset, type ModelStreamEvent, type ModelTask } from "@infinite-canvas/shared/model-http";
+import type { ModelCall } from "@infinite-canvas/shared/model-execution";
+import type { ModelAdapter, ModelRequestOptions } from "./types";
 
-type Request = (path: string, body: object, signal?: AbortSignal | null) => Promise<Response>;
-const unavailable = async (): Promise<never> => { throw new ModelExecutionError("MODEL_CONFIG_MISSING", "该媒体协议尚未开放"); };
+type Request = (path: string, body?: object, signal?: AbortSignal | null) => Promise<Response>;
+type Snapshot = ModelTask & { pollSeconds: number };
+
+function imageKey(image: { storageKey?: string }) {
+    if (!image.storageKey) throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
+    return image.storageKey;
+}
+
+function delay(seconds: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    return new Promise<void>((resolve,reject) => {
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort",abort);
+            resolve();
+        },seconds * 1000);
+        function abort() { clearTimeout(timer); reject(signal?.reason); }
+        signal?.addEventListener("abort",abort,{ once: true });
+    });
+}
 
 export function createCloudModels(projectId: string, request: Request, revision: () => number | undefined): ModelAdapter {
     async function submit(path: string, body: object, signal?: AbortSignal | null) {
@@ -17,8 +35,79 @@ export function createCloudModels(projectId: string, request: Request, revision:
         }
         return response;
     }
+    async function read(id: string, signal?: AbortSignal, action?: "resume" | "cancel"): Promise<Snapshot> {
+        const response = await request(`/tasks/${encodeURIComponent(id)}${action ? `/${action}` : ""}`,action ? {} : undefined,signal);
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) throw new ModelExecutionError(response.status === 404 ? "MODEL_TASK_MISSING" : "MODEL_UNAVAILABLE", data?.error ?? "无法读取云端任务，请稍后重新打开画布");
+        return data;
+    }
+    const tasks: NonNullable<ModelAdapter["tasks"]> = {
+        read,
+        async wait(id,{ signal,target,resume,onTerminalFailure } = {}) {
+            let task = await read(id,signal);
+            assertModelTaskTarget(task,id,target);
+            if (resume && task.status === "paused") task = await read(id,signal,"resume");
+            for (;;) {
+                assertModelTaskTarget(task,id,target);
+                if (task.status === "completed") return task;
+                if (task.status !== "running") {
+                    if (task.status !== "paused") onTerminalFailure?.(task);
+                    throw new ModelExecutionError(task.code ?? "MODEL_FAILED",task.message);
+                }
+                await delay(task.pollSeconds,signal);
+                task = await read(id,signal);
+            }
+        },
+        async cancel(id,target,signal) {
+            const task = await read(id,signal);
+            assertModelTaskTarget(task,id,target);
+            if (task.status !== "running") return task;
+            return read(id,signal,"cancel");
+        },
+    };
+    async function enqueue(kind: string, { groupId,model,scriptId }: ModelCall, input: object, options?: ModelRequestOptions) {
+        if (!options?.taskId || options.target?.page !== "canvas") throw new ModelExecutionError("MODEL_TASK_CONFLICT");
+        const { taskId,target,signal } = options;
+        await options.beforeSubmit?.();
+        signal?.throwIfAborted();
+        // 提交已开始时保留回执，停止操作等到受理结果后再取消。
+        const receipt = submit("/tasks",{ kind,groupId,model,scriptId,taskId,target,...input })
+            .then(async response => {
+                const task = await response.json() as Snapshot;
+                assertModelTaskTarget(task,taskId,target);
+                return task;
+            }).catch(error => {
+                if (error instanceof ModelExecutionError) options.onTerminal?.();
+                throw error;
+            });
+        options.onTaskSubmission?.(receipt);
+        await receipt;
+        signal?.throwIfAborted();
+        return taskId;
+    }
     return {
-        generateImages: unavailable, generateAudio: unavailable, createVideoTask: unavailable, queryVideoTask: unavailable,
+        tasks,
+        async generateImages({ call,prompt,images,options: { size,count,quality,background } }, options) {
+            const id = await enqueue("image",call,{ prompt, images: images.map(imageKey), options: { size,count,quality,background } },options);
+            const task = await tasks.wait(id,{ ...options, onTerminalFailure: options?.onTerminal });
+            return (task.result as ModelAsset[]).map(modelAssetUrl);
+        },
+        async generateAudio({ call,prompt,options: audio }, options) {
+            const id = await enqueue("audio",call,{ prompt,options: audio },options);
+            const task = await tasks.wait(id,{ ...options, onTerminalFailure: options?.onTerminal });
+            return modelAssetUrl(task.result as ModelAsset);
+        },
+        async createVideoTask({ call,prompt,images,videos,audios,options: { size,seconds } }, options) {
+            if (videos?.length || audios?.length || images.length > 1) throw new ModelExecutionError("SCRIPT_VIDEO_REFERENCES_UNSUPPORTED");
+            return { id: await enqueue("video",call,{ prompt,images: images.map(imageKey),options: { size,seconds } },options) };
+        },
+        async queryVideoTask({ taskId }, options) {
+            const task = await read(taskId,options?.signal);
+            assertModelTaskTarget(task,taskId,options?.target);
+            if (task.status === "running") return { status: "pending" };
+            if (task.status === "completed" && task.action === "video") return { status: "completed", result: { url: modelAssetUrl(task.result as ModelAsset) } };
+            return { status: "failed",error: task.message ?? "视频任务未完成" };
+        },
         async generateText({ call, messages }, options) {
             const input = messages.map(({ role, content }) => ({
                 role, content: typeof content === "string" ? content : content.map(part => {

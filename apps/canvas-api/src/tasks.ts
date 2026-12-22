@@ -34,7 +34,9 @@ async function inspect(req: Request, res: Response, outputId?: string) {
     const action = outputId ? "task.preview" : "task.detail";
     const result = await transaction(async client => {
         const current = await account(req, client);
-        const { rows: [task] } = await client.query(`SELECT ${columns},t.user_id FROM canvas.generation_tasks t
+        const { rows: [task] } = await client.query(`SELECT ${columns},t.user_id,
+            EXISTS (SELECT 1 FROM canvas.media_jobs WHERE task_id=t.id AND suspended) AS suspended
+            FROM canvas.generation_tasks t
             JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, current.admin]);
         const outputs = task ? (await client.query(`SELECT o.id, o.ordinal, a.mime, a.bytes,
             CASE WHEN o.id=$3 THEN o.body END AS body,

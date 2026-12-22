@@ -2,13 +2,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import type { AdminOverview, AuditEvent } from "@infinite-canvas/shared/wayvia";
+import { taskStates, type AdminOverview, type AuditEvent } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, CanvasApiError, errorMessage } from "@/lib/canvas-api";
 
 const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
     "policy.save": "更新模型访问策略",
+    "queue.accept.pause": "接收任务并暂停领取", "queue.closed.pause": "暂停接收和领取任务",
+    "queue.accept.resume": "接收并调度任务", "queue.closed.resume": "停止接收并调度已有任务",
+    "task.cancel.cancelled": "取消排队", "task.cancel.unknown": "停止处理，待核实上游",
+    "task.resume.queued": "恢复排队", "task.resume.waiting": "恢复视频查询", "task.resume.archiving": "补归档",
     "task.preview": "授权查看生成结果", "task.detail": "查看任务详情",
     "task.preview.denied": "拒绝查看生成结果", "task.detail.denied": "拒绝查看任务详情",
     bootstrap: "初始化管理员", login: "登录", activate: "激活账号", "password-reset": "完成密码重置",
@@ -49,6 +53,12 @@ export function OverviewPage() {
             </dl>
             <p className="mb-9 text-sm">{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}
                 <a className="ml-3 underline underline-offset-4" href="/admin/storage">管理存储</a></p>
+            <h2 className="text-lg font-semibold">全站生成任务</h2>
+            <div className="mb-8 mt-3 flex flex-wrap gap-2">
+                {Object.entries(taskStates).map(([status,label]) => <Button asChild variant="outline" key={status}>
+                    <a href={`/admin/tasks?status=${status}`}>{label} <span className="tabular-nums">{data.tasks[status] ?? 0}</span></a>
+                </Button>)}
+            </div>
             <h2 className="text-lg font-semibold">账号用量</h2>
             <p className="mb-4 mt-1 text-sm text-muted-foreground">按已归档文件统计，重复引用只计一次。待确认包含尚未完成和已中断的上传申请。</p>
             <div className="overflow-x-auto">

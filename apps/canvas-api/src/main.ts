@@ -13,6 +13,7 @@ import { chats } from "./chats.js";
 import { tasks } from "./tasks.js";
 
 const app = express();
+let startWorkers: (() => () => Promise<void>) | undefined;
 app.disable("x-powered-by");
 app.use((req, res, next) => {
     res.locals.requestId = randomUUID();
@@ -28,6 +29,17 @@ app.use("/api/canvas/chats", express.json({ limit: config.CANVAS_PROJECT_BYTES }
 if (process.env.CANVAS_MASTER_KEY_FILE) {
     const { models } = await import("./models.js");
     app.use("/api/canvas/models", express.json({ limit: config.CANVAS_MODEL_BYTES }), models);
+}
+if (process.env.CANVAS_MEDIA_WORKERS) {
+    await db.query("SELECT 1 FROM canvas.media_jobs, canvas.media_inputs, canvas.queue_control LIMIT 0");
+    const { media,queue } = await import("./media.js");
+    startWorkers = (await import("./media-worker.js")).startWorkers;
+    app.use("/api/canvas/tasks", express.json({ limit: config.CANVAS_MODEL_BYTES }), media);
+    app.use("/api/canvas/admin", express.json(), queue);
+} else {
+    app.use(["/api/canvas/tasks","/api/canvas/admin/queues"], () => {
+        throw new ApiError(503,"管理员尚未启用后台媒体任务");
+    });
 }
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
@@ -66,9 +78,16 @@ app.use(handleError);
 
 await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT 'canvas.audit_logs'::regclass");
-await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.generation_tasks, canvas.task_outputs LIMIT 0");
+await db.query("SELECT 1 FROM canvas.chat_threads, canvas.chat_assets, canvas.generation_tasks, canvas.task_outputs, canvas.media_jobs LIMIT 0");
 // 首版仅运行一个执行进程。重启后不重放已经发出的流式请求。
 await db.query(`UPDATE canvas.generation_tasks SET status='interrupted', ended_at=now(), problem='服务重启，回复未完成'
     WHERE kind IN ('text','chat') AND status='running'`);
-const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`));
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close(() => void db.end()));
+let stopWorkers: (() => Promise<void>) | undefined;
+const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => {
+    stopWorkers = startWorkers?.();
+    console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`);
+});
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
+    const drained = stopWorkers?.();
+    server.close(() => void Promise.resolve(drained).then(() => db.end()));
+});

@@ -38,6 +38,7 @@ import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canv
 import { builtinPlugin, pluginRegistry, workspaceBinding } from "@workbench/lib/plugins/registry";
 import { readImageBlob } from "@workbench/services/image-storage";
 import { readMediaBlob } from "@workbench/services/file-storage";
+import { storage } from "@workbench/services/storage/runtime";
 import { readVideoPlayhead } from "@workbench/components/media-player";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import { useAgentBridge } from "@workbench/pages/canvas/hooks/use-agent-bridge";
@@ -1270,11 +1271,13 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     </div>
                 </CanvasDialog>
 
-                {stopConfirmation && <CanvasDialog key={stopConfirmation.id} title="停止生成？" description="当前生成请求会被中断，已经生成完成的内容会保留。" open onClose={stopConfirmation.cancel}>
+                {stopConfirmation && <CanvasDialog key={stopConfirmation.id} title={stopConfirmation.regenerate ? "重新生成？" : "停止生成？"}
+                    description={stopConfirmation.regenerate ? "将向渠道提交一笔新任务。若之前的任务仍在处理或已计费，可能重复扣费。请先核对媒体生成记录。"
+                        : storage.kind === "cloud" ? "将停止等待本次生成。已提交的任务仍可能在上游运行并计费。" : "当前生成请求会被中断，已经生成完成的内容会保留。"} open onClose={stopConfirmation.cancel}>
                     <footer className="mt-3 flex justify-end gap-2">
-                        <Button type="button" variant="outline" size="sm" data-cancel disabled={stopConfirmation.pending} onClick={stopConfirmation.cancel}>继续生成</Button>
+                        <Button type="button" variant="outline" size="sm" data-cancel disabled={stopConfirmation.pending} onClick={stopConfirmation.cancel}>{stopConfirmation.regenerate ? "返回" : "继续生成"}</Button>
                         <Button type="button" variant="destructive" size="sm" aria-busy={stopConfirmation.pending} disabled={stopConfirmation.pending} onClick={() => void stopConfirmation.accept()}>
-                            {stopConfirmation.pending && <LoaderCircle className="size-4 animate-spin" />}停止
+                            {stopConfirmation.pending && <LoaderCircle className="size-4 animate-spin" />}{stopConfirmation.regenerate ? "确认重新生成" : "停止"}
                         </Button>
                     </footer>
                 </CanvasDialog>}

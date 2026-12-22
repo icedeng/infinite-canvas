@@ -17,8 +17,8 @@ export function modelBase(value: string) {
     return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
-export async function readPolicy() {
-    const { rows: [policy] } = await db.query<ModelPolicy>(`SELECT version, allow_hosts AS "allowHosts", deny_hosts AS "denyHosts",
+export async function readPolicy(client: Pick<typeof db, "query"> = db) {
+    const { rows: [policy] } = await client.query<ModelPolicy>(`SELECT version, allow_hosts AS "allowHosts", deny_hosts AS "denyHosts",
         disabled_models AS "disabledModels", disabled_scripts AS "disabledScripts" FROM canvas.model_policy`);
     if (!policy) throw new ApiError(503, "模型访问策略未初始化");
     return policy;
@@ -38,8 +38,11 @@ export function operationSignal(seconds: number | undefined, disconnect: AbortSi
 }
 
 // 固定实际连接的地址，同时保留原域名用于 TLS 证书校验。禁止继承代理或跟随跳转。
-export async function upstream(url: URL, key: string, signal: AbortSignal, body?: object, gemini = false) {
-    modelBase(url.href);
+export async function upstream(url: URL, key: string | null, signal: AbortSignal, body?: object, gemini = false) {
+    if (key === null) {
+        if (body || url.username || url.password || url.hash) throw new ApiError(400, "结果地址无效");
+        checkPolicy(await readPolicy(), url.origin);
+    } else modelBase(url.href);
     signal.throwIfAborted();
     const addresses = await Promise.race([
         lookup(url.hostname, { all: true }),
@@ -49,17 +52,19 @@ export async function upstream(url: URL, key: string, signal: AbortSignal, body?
         throw new ApiError(403, "模型服务地址不在允许的公网范围内");
     }
     signal.throwIfAborted();
+    const form = body instanceof FormData ? new Response(body) : null;
+    const data = form ? Buffer.from(await form.arrayBuffer()) : body ? JSON.stringify(body) : undefined;
     const req = request({
         hostname: addresses[0].address, servername: url.hostname, agent: false, signal,
-        path: url.pathname, method: body ? "POST" : "GET",
+        path: url.pathname + url.search, method: body ? "POST" : "GET",
         headers: {
-            Host: url.host, "Content-Type": "application/json",
-            ...(gemini ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` }),
+            Host: url.host, "Content-Type": form?.headers.get("content-type") ?? "application/json",
+            ...(key === null ? {} : gemini ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` }),
         },
     });
     const response = once(req, "response");
     req.on("error", () => { /* 响应头到达后的中断由响应流处理。 */ });
-    req.end(body ? JSON.stringify(body) : undefined);
+    req.end(data);
     const [result] = await response as [IncomingMessage];
     const status = result.statusCode ?? 0;
     if (status < 200 || status >= 300) {

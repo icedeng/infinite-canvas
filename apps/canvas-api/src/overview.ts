@@ -22,6 +22,9 @@ overview.get("/overview", async (req, res) => {
         count(*) FILTER (WHERE status = 'disabled')::int AS disabled,
         (SELECT count(*)::int FROM canvas.sessions WHERE expires_at > now()) AS sessions,
         (SELECT name FROM canvas.storage_profiles WHERE status = 'active') AS storage,
+        (SELECT coalesce(json_object_agg(status,total),'{}') FROM (
+            SELECT status,count(*)::int AS total FROM canvas.generation_tasks GROUP BY status
+        ) totals) AS tasks,
         coalesce(json_agg(json_build_object(
             'username', u.username, 'projects', coalesce(p.total,0), 'originals', coalesce(m.originals,0),
             'previews', coalesce(m.previews,0), 'pending', coalesce(m.pending,0), 'bytes', coalesce(m.bytes,0)::text

@@ -19,6 +19,7 @@ import { emitPluginEvent } from "@workbench/lib/plugins/runtime";
 import { getNodeDefinition, getNodeSpec, readNodeResource } from "@workbench/lib/canvas/node-registry";
 import { registerCanvasNodeAsset } from "@workbench/lib/canvas/register-canvas-asset";
 import { useCanvasTasks } from "../use-canvas-tasks";
+import { storage } from "@workbench/services/storage/runtime";
 import { models } from "@workbench/services/api/models/runtime";
 import { subscribeModelTaskChanges } from "@workbench/services/api/models/task-events";
 import { requestEdit, requestGeneration, requestImageQuestion } from "@workbench/services/api/image";
@@ -71,8 +72,8 @@ type NodeGenerationOptions = {
 };
 
 export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds }: NodeGenerationOptions) {
-    const [stopConfirmations, setStopConfirmations] = useState<(NodeStopConfirmation & { id: string; pending: boolean })[]>([]);
-    const presentStop = useCallback((choice: NodeStopConfirmation) => {
+    const [stopConfirmations, setStopConfirmations] = useState<(NodeStopConfirmation & { id: string; pending: boolean; regenerate?: boolean })[]>([]);
+    const presentStop = useCallback((choice: NodeStopConfirmation & { regenerate?: boolean }) => {
         const id = nanoid();
         setStopConfirmations(current => [...current, {
             ...choice, id, pending: false,
@@ -571,7 +572,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                     textIds.map(async (textId): Promise<CanvasNodeText | null> => {
                         let streamed = "";
                         try {
-                            const options = task.options(rootId, nodeId, controller.signal, textId);
+                            const options = storage.kind === "cloud" ? { signal: controller.signal } : task.options(rootId, nodeId, controller.signal, textId);
                             const answer = await requestImageQuestion(
                                 generationConfig,
                                 buildNodeResponseMessages({ ...generationContext, prompt: effectivePrompt }),
@@ -635,7 +636,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                                 metadata: {
                                     ...node.metadata,
                                     content: primaryText?.content || "",
-                                    texts: models.tasks ? node.metadata?.texts : completedTexts,
+                                    texts: models.tasks && storage.kind !== "cloud" ? node.metadata?.texts : completedTexts,
                                     primaryTextId: primaryText?.id,
                                     status: primaryText ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR,
                                     errorDetails: primaryText ? undefined : "生成失败",
@@ -680,6 +681,22 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             if (retryTarget.kind === "video") {
                 await pollVideoNodeTask(node, false);
                 return;
+            }
+            if (storage.kind === "cloud" && node.type !== CanvasNodeType.Text) {
+                const decision = Promise.withResolvers<boolean>();
+                const revision = session.getSnapshot().revision;
+                const cancel = () => decision.resolve(false);
+                const dismiss = presentStop({ regenerate: true, cancel, accept: async () => decision.resolve(true) });
+                const signal = AbortSignal.any([session.signal,commandContext.signal]);
+                signal.addEventListener("abort",cancel,{ once: true });
+                try {
+                    if (signal.aborted || !await decision.promise) return;
+                    signal.throwIfAborted();
+                    if (session.getSnapshot().revision !== revision) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
+                } finally {
+                    signal.removeEventListener("abort",cancel);
+                    dismiss();
+                }
             }
             if (node.type === CanvasNodeType.Text && !imageId && (node.metadata?.textCount || 1) > 1) {
                 await handleGenerateNode(node.id, "text", node.metadata?.composerContent ?? node.metadata?.prompt ?? "", commandContext);
@@ -733,7 +750,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 controller.signal.throwIfAborted();
                 if (node.type === CanvasNodeType.Text) {
                     if (!context) throw new PluginError("PLUGIN_OPERATION_FAILED");
-                    const options = task.options(node.id, node.id, controller.signal);
+                    const options = storage.kind === "cloud" ? { signal: controller.signal } : task.options(node.id, node.id, controller.signal);
                     let streamed = "";
                     const answer = await requestImageQuestion(
                         generationConfig,

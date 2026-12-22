@@ -62,6 +62,14 @@ export function storage(p: StoredProfile) {
     return {
         close: () => client.destroy(),
         put: (key: string, body: string) => client.send(new PutObjectCommand({ ...object(key), Body: body })),
+        original: (key: string, body: Buffer, mime: string, signal: AbortSignal) => client.send(new PutObjectCommand({
+            ...object(key), Body: body, ContentType: mime, IfNoneMatch: "*",
+        }), { abortSignal: signal }),
+        async reference(key: string, signal: AbortSignal) {
+            const { Body, ContentType } = await client.send(new GetObjectCommand(object(key)), { abortSignal: signal });
+            if (!Body) throw new ApiError(422, "无法读取参考图");
+            return new Blob([new Uint8Array(await Body.transformToByteArray())], { type: ContentType });
+        },
         remove: (key: string) => client.send(new DeleteObjectCommand(object(key))),
         head: (key: string) => client.send(new HeadObjectCommand(object(key))),
         async mediaType(key: string, etag: string) {

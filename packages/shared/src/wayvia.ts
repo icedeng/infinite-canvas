@@ -2,7 +2,12 @@ import { z } from "zod";
 import type { CanvasDocument } from "./canvas/schema/canvas.js";
 import type { ModelChannel } from "./channels.js";
 
-export const cloudScripts = ["openai-text", "openai-chat-text"] as const;
+export const cloudTextScripts = ["openai-text", "openai-chat-text"] as const;
+export const cloudScripts = [...cloudTextScripts, "openai-image", "openai-video", "openai-audio"] as const;
+export const cloudScriptLabels = {
+    "openai-text": "Responses", "openai-chat-text": "Chat Completions",
+    "openai-image": "Images 生图与编辑", "openai-video": "Videos 视频", "openai-audio": "Speech 语音",
+};
 export const channelDefaults = z.object({
     textModel: z.string(), imageModel: z.string(), videoModel: z.string(), audioModel: z.string(),
 }).partial().strict();
@@ -61,6 +66,7 @@ export type AccountUsage = {
     bytes: string;
 };
 export type AdminOverview = {
+    tasks: Record<string,number>;
     at: string;
     active: number;
     pending: number;
@@ -87,4 +93,11 @@ export type GenerationSummary = {
     createdAt: string; endedAt: string | null; requestId: string;
 };
 export type GenerationOutput = { id: string; ordinal: number; mime: string | null; bytes: string | null };
-export type GenerationDetail = GenerationSummary & { outputs: GenerationOutput[] };
+export type GenerationDetail = GenerationSummary & { outputs: GenerationOutput[]; suspended: boolean };
+export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
+    taskId: string; outputs: { id: string; ordinal: number; mime: string }[];
+};
+export const taskStates: Record<string, string> = {
+    queued: "排队中", running: "执行中", waiting: "等待上游", archiving: "归档中", completed: "已完成",
+    interrupted: "已中断", failed: "失败", cancelled: "已取消", partial: "部分成功", unknown: "待核实", archive_failed: "归档失败",
+};

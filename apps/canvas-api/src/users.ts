@@ -80,6 +80,14 @@ users.post("/:id/actions", async (req, res) => {
             if (action !== "logout") await revoke(client, id);
             if (action === "enable" || action === "disable") {
                 await client.query("UPDATE canvas.users SET status = $2 WHERE id = $1", [id, action === "enable" ? "active" : "disabled"]);
+                if (action === "disable") {
+                    await client.query(`WITH stopped AS (
+                        UPDATE canvas.media_jobs j SET suspended=true,lease=NULL,lease_until=NULL,updated_at=now()
+                        FROM canvas.generation_tasks t WHERE j.user_id=$1 AND j.task_id=t.id AND t.status='queued'
+                        RETURNING j.task_id
+                    ) UPDATE canvas.generation_tasks SET problem='账号曾被禁用，请确认后继续排队'
+                        WHERE id IN (SELECT task_id FROM stopped) AND status='queued'`, [id]);
+                }
             } else if (action === "promote" || action === "demote") {
                 await client.query("UPDATE canvas.users SET admin = $2 WHERE id = $1", [id, action === "promote"]);
             }

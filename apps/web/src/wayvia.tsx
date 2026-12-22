@@ -12,6 +12,7 @@ import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { PolicyPage } from "@/pages/admin/policy";
 import { TasksPage } from "@/pages/admin/tasks";
 import { ProjectsPage } from "@/pages/projects";
+import { MediaHistory } from "@/pages/projects/history";
 import type { CloudEditor } from "@/pages/projects/editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
@@ -85,6 +86,7 @@ function Wayvia() {
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
+            : location.pathname === "/history" ? <MediaHistory />
             : !adminPage ? <ProjectsPage />
             : account.admin ? <>
                 <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">

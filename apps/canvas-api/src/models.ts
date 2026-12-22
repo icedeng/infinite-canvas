@@ -4,7 +4,7 @@ import { createParser } from "eventsource-parser";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
-import { cloudScripts } from "@infinite-canvas/shared/wayvia";
+import { cloudTextScripts } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { connection, disconnected } from "./channels.js";
 import { db, transaction } from "./db.js";
@@ -13,7 +13,7 @@ import { operationSignal, upstream } from "./upstream.js";
 
 export const models = Router();
 const identity = z.object({
-    groupId: z.string().min(1), model: z.string().min(1), scriptId: z.enum(cloudScripts),
+    groupId: z.string().min(1), model: z.string().min(1), scriptId: z.enum(cloudTextScripts),
     revision: z.number().int(), projectId: z.string().min(1),
 });
 const text = identity.extend({

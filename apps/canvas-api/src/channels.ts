@@ -71,18 +71,18 @@ channels.post("/", async (req, res) => {
     res.json(result);
 });
 
-export async function connection(user: string, groupId: string, revision: number, call?: { model: string; scriptId: string }) {
-    const { rows: [row] } = await db.query(`SELECT s.channels, s.revision, k.credential, k.channel_id, k.base_url, k.version FROM canvas.channel_settings s
+export async function connection(user: string, groupId: string, revision: number, call?: { model: string; scriptId: string; kind?: string }, client: Pick<typeof db, "query"> = db, followVersion?: string) {
+    const { rows: [row] } = await client.query(`SELECT s.channels, s.revision, k.credential, k.channel_id, k.base_url, k.version FROM canvas.channel_settings s
         JOIN canvas.channel_keys k ON k.user_id=s.user_id WHERE s.user_id=$1 AND k.group_id=$2`, [user, groupId]);
     if (!row) throw new ApiError(404, "分组不存在或尚未配置密钥");
-    if (row.revision !== revision) throw new ApiError(409, "渠道配置已变化，请重新加载后再调用");
+    if (followVersion ? row.version !== followVersion : row.revision !== revision) throw new ApiError(409, "渠道配置已变化，请重新加载后再调用");
     const channel = (row.channels as ModelChannel[]).find(item => item.id === row.channel_id);
     const group = channel?.groups.find(item => item.id === groupId);
     if (!channel || !group || channel.baseUrl !== row.base_url) throw new ApiError(409, "请重新配置分组密钥");
-    if (call && !group.models.some(item => item.name === call.model && item.scriptId === call.scriptId && item.capability === "text")) {
+    if (!followVersion && call && !group.models.some(item => item.name === call.model && item.scriptId === call.scriptId && item.capability === (call.kind ?? "text"))) {
         throw new ApiError(403, "未配置所选模型或调用方式");
     }
-    checkPolicy(await readPolicy(), channel.baseUrl, call?.model, call?.scriptId);
+    checkPolicy(await readPolicy(client), channel.baseUrl, followVersion ? undefined : call?.model, followVersion ? undefined : call?.scriptId);
     return { base: channel.baseUrl, version: row.version, key: unseal(context(user, channel.id, group.id, channel.baseUrl), row.credential) };
 }
 

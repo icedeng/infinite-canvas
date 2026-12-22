@@ -2,14 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import type { GenerationDetail, GenerationOutput, GenerationSummary } from "@infinite-canvas/shared/wayvia";
+import { taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const types = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
-const states: Record<string, string> = {
-    queued: "排队中", running: "执行中", waiting: "等待上游", archiving: "归档中", completed: "已完成",
-    interrupted: "已中断", failed: "失败", cancelled: "已取消", partial: "部分成功", unknown: "待核实", archive_failed: "归档失败",
-};
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const layout = "mx-auto w-full max-w-6xl px-5 py-8 sm:px-10 sm:py-12";
 type Page = { items: (GenerationSummary & { outputCount: number })[]; next: string | null };
@@ -18,6 +14,35 @@ export function TasksPage() {
     const id = location.pathname.split("/")[3];
     if (id) return <TaskDetail id={id} />;
     return <TaskList />;
+}
+
+function QueueControl() {
+    const [state,setState] = useState<{ paused: boolean; accepting: boolean; queued: number; running: number }>();
+    const [error,setError] = useState("");
+    const [pending,setPending] = useState(false);
+    useEffect(() => {
+        void canvasApi<NonNullable<typeof state>>("/admin/queues").then(setState).catch(reason => setError(errorMessage(reason)));
+    },[]);
+    async function save(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setPending(true);
+        try {
+            await canvasApi("/admin/queues",{ paused: form.has("paused"), accepting: form.has("accepting"), password: form.get("password") });
+            location.reload();
+        } catch (reason) { setError(errorMessage(reason)); setPending(false); }
+    }
+    return <details className="mt-5 border-y py-4 text-sm">
+        <summary className="cursor-pointer font-medium">媒体队列 {state && `· ${state.accepting ? "接收中" : "已停止接收"} · ${state.paused ? "已暂停领取" : "正在调度"} · ${state.queued} 项排队 · ${state.running} 项处理中`}</summary>
+        {state && <form onSubmit={save} className="mt-4 flex flex-wrap items-center gap-5">
+            <p className="w-full text-muted-foreground">影响全站图片、音频和视频。暂停领取时已下发的任务仍会查询并归档，恢复后会继续处理排队任务。</p>
+            <label className="flex items-center gap-2"><input name="accepting" type="checkbox" defaultChecked={state.accepting} />接收新任务</label>
+            <label className="flex items-center gap-2"><input name="paused" type="checkbox" defaultChecked={state.paused} />暂停领取</label>
+            <Input className="w-auto" type="password" name="password" required autoComplete="current-password" aria-label="管理员密码" placeholder="管理员密码" />
+            <Button disabled={pending}>确认更新队列</Button>
+        </form>}
+        {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
+    </details>;
 }
 
 function TaskList() {
@@ -56,6 +81,7 @@ function TaskList() {
     return <main className={layout}>
         <h1 className="text-2xl font-semibold tracking-tight">全站任务与结果</h1>
         <p className="mt-2 text-sm text-muted-foreground">查询所有账号保留的生成记录，包含已禁用账号。查看详情和预览结果会记录在操作审计中。</p>
+        <QueueControl />
         <form className="my-6 grid grid-cols-2 items-end gap-3 lg:grid-cols-4" onSubmit={search}>
             {Object.entries({ username: "账号", model: "模型 ID", id: "任务 ID" }).map(([name, title]) =>
                 <label key={name} className={`grid gap-1.5 text-sm ${name === "id" ? "col-span-2" : ""}`}>{title}
@@ -84,7 +110,9 @@ function TaskList() {
                     <div className="min-w-0"><strong className="block truncate font-medium">{row.username}</strong><span className="text-sm text-muted-foreground">{types[row.kind]} · {row.outputCount} 项结果</span>
                         <p className="truncate text-sm md:hidden">{row.model} · {date(row.createdAt)}</p></div>
                     <div className="hidden min-w-0 md:block"><p className="truncate" title={row.model}>{row.model}</p><p className="truncate text-xs text-muted-foreground" title={row.id}>{row.id}</p></div>
-                    <time className="hidden text-sm tabular-nums text-muted-foreground md:block">{date(row.createdAt)}</time>
+                    <time className="hidden text-sm tabular-nums text-muted-foreground md:block">{date(row.createdAt)}
+                        {row.endedAt && <span className="block text-xs">耗时 {((Date.parse(row.endedAt)-Date.parse(row.createdAt))/1000).toLocaleString()} 秒</span>}
+                    </time>
                     <span className={row.problem ? "text-sm text-destructive" : "text-sm"}>{states[row.status]}</span>
                     <ChevronRight className="size-4" />
                 </a>
@@ -101,6 +129,20 @@ function TaskList() {
 function TaskDetail({ id }: { id: string }) {
     const [data, setData] = useState<GenerationDetail>();
     const [error, setError] = useState("");
+    const [pending,setPending] = useState(false);
+    const cancel = data && ["image","audio","video"].includes(data.kind) && ["queued","running","waiting"].includes(data.status);
+    const resume = data?.suspended && data.status !== "queued";
+    async function control(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+        if (!action) return;
+        setPending(true);
+        try {
+            await canvasApi(`/admin/tasks/${id}/${action}`,{ password: form.get("password") });
+            location.reload();
+        } catch (reason) { setError(errorMessage(reason)); setPending(false); }
+    }
     useEffect(() => {
         void canvasApi<GenerationDetail>(`/admin/tasks/${encodeURIComponent(id)}`).then(setData).catch(reason => setError(errorMessage(reason)));
     }, [id]);
@@ -118,6 +160,13 @@ function TaskDetail({ id }: { id: string }) {
                 </div>)}
             </dl>
             {data.problem && <p className="mb-5 text-destructive">{data.problem}</p>}
+            {(cancel || resume) && <form className="mb-6 flex flex-wrap items-center gap-3 border-b pb-5" onSubmit={control}>
+                <p className="w-full text-sm text-muted-foreground">{cancel && "取消将停止本地处理，已提交的任务仍可能计费。"}{resume && "恢复只会查询原任务或补归档，不会重复生成。"}</p>
+                <Input className="w-auto" name="password" type="password" placeholder="管理员密码" aria-label="管理员密码" required autoComplete="current-password" />
+                {resume && <Button disabled={pending} name="action" value="resume">{data.status === "waiting" ? "继续查询" : "补归档"}</Button>}
+                {cancel && <Button disabled={pending} variant="destructive" name="action" value="cancel">确认取消任务</Button>}
+                {error && <p role="alert" className="text-destructive">{error}</p>}
+            </form>}
             <h2 className="text-lg font-semibold">生成结果 · {data.outputs.length}</h2>
             {data.status === "interrupted" && <p className="mt-2 text-sm text-muted-foreground">生成已中断，以下内容可能不完整。</p>}
             {data.outputs.length ? data.outputs.map(output => <Output key={output.id} taskId={id} output={output} />)
