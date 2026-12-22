@@ -1,0 +1,48 @@
+import { Router } from "express";
+import { z } from "zod";
+import { db } from "./db.js";
+import { admin } from "./session.js";
+
+export const overview = Router();
+
+overview.get("/overview", async (req, res) => {
+    await admin(req);
+    const { rows: [data] } = await db.query(`WITH projects AS (
+        SELECT user_id, count(*) AS total FROM canvas.projects WHERE deleted_at IS NULL GROUP BY user_id
+    ), media AS (
+        SELECT user_id,
+            count(*) FILTER (WHERE object_key IS NOT NULL AND collection IS DISTINCT FROM 'previews') AS originals,
+            count(*) FILTER (WHERE object_key IS NOT NULL AND collection = 'previews') AS previews,
+            count(*) FILTER (WHERE object_key IS NULL) AS pending,
+            sum(bytes) FILTER (WHERE object_key IS NOT NULL) AS bytes
+        FROM canvas.assets GROUP BY user_id
+    )
+    SELECT now() AS at, count(*) FILTER (WHERE status = 'active')::int AS active,
+        count(*) FILTER (WHERE status = 'pending')::int AS pending,
+        count(*) FILTER (WHERE status = 'disabled')::int AS disabled,
+        (SELECT count(*)::int FROM canvas.sessions WHERE expires_at > now()) AS sessions,
+        (SELECT name FROM canvas.storage_profiles WHERE status = 'active') AS storage,
+        coalesce(json_agg(json_build_object(
+            'username', u.username, 'projects', coalesce(p.total,0), 'originals', coalesce(m.originals,0),
+            'previews', coalesce(m.previews,0), 'pending', coalesce(m.pending,0), 'bytes', coalesce(m.bytes,0)::text
+        ) ORDER BY m.bytes DESC NULLS LAST, u.username), '[]') AS usage
+    FROM canvas.users u LEFT JOIN projects p ON u.id = p.user_id LEFT JOIN media m ON u.id = m.user_id`);
+    res.json({ ...data, storageConfigured: !!process.env.CANVAS_MASTER_KEY_FILE });
+});
+
+overview.get("/audit-logs", async (req, res) => {
+    await admin(req);
+    const { before, count, username, action } = z.object({
+        before: z.string().regex(/^\d+$/).optional(), count: z.coerce.number().int().positive(),
+        username: z.string().trim().optional(), action: z.string().trim().optional(),
+    }).strict().parse(req.query);
+    const { rows } = await db.query(`SELECT a.id, actor.username AS actor, target.username AS subject, a.action,
+            a.resource_id AS "resourceId", a.request_id AS "requestId", a.created_at AS "createdAt"
+        FROM canvas.audit_logs a LEFT JOIN canvas.users actor ON a.actor_id = actor.id
+        LEFT JOIN canvas.users target ON a.subject_id = target.id
+        WHERE ($1::bigint IS NULL OR a.id < $1)
+          AND ($2::text IS NULL OR lower(actor.username) = lower($2) OR lower(target.username) = lower($2))
+          AND ($3::text IS NULL OR a.action = $3)
+        ORDER BY a.id DESC LIMIT $4`, [before, username || null, action || null, count + 1]);
+    res.json({ items: rows.slice(0, count), next: rows.length > count ? rows[count - 1].id : null });
+});

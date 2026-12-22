@@ -3,7 +3,7 @@ import { Check, ChevronRight, Copy, RefreshCw, Search, ShieldCheck, UserPlus } f
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
-import type { AccountLink, ManagedUser, UserAction, WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import type { AccountLink, ManagedSession, ManagedUser, UserAction, WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const labels = { pending: "待激活", active: "已启用", disabled: "已禁用" };
@@ -82,25 +82,31 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
                 </td>
                 <td>{labels[user.status]}</td><td className="hidden md:table-cell">{user.sessions}</td>
                 <td className="hidden sm:table-cell">{user.lastLogin ? date(user.lastLogin) : "尚未登录"}</td>
-                <td className="text-right">{user.id === account.id ? <span className="pr-3 text-muted-foreground">本人</span> : <Button aria-label={`管理 ${user.username}`} variant="ghost" className="h-11 gap-1" onClick={() => setSelected(user)}>管理<ChevronRight /></Button>}</td>
+                <td className="text-right"><Button aria-label={`管理 ${user.username}`} variant="ghost" className="h-11 gap-1" onClick={() => setSelected(user)}>{user.id === account.id ? "本人" : "管理"}<ChevronRight /></Button></td>
             </tr>)}</tbody>
         </table>}
         {!failure && !loading && !visible.length && <p className="py-12 text-center text-muted-foreground">没有匹配的账号，请修改搜索条件。</p>}
-        {selected && <UserDialog selected={selected} close={() => setSelected(undefined)} changed={message => {
+        {selected && <UserDialog selected={selected} own={selected !== "create" && selected.id === account.id} close={() => setSelected(undefined)} changed={message => {
             setNotice(message);
             void refresh();
         }} />}
     </main>;
 }
 
-function UserDialog({ selected, close, changed }: { selected: ManagedUser | "create"; close: () => void; changed: (message: string) => void }) {
+function UserDialog({ selected, own, close, changed }: { selected: ManagedUser | "create"; own: boolean; close: () => void; changed: (message: string) => void }) {
     const user = selected === "create" ? undefined : selected;
     const [action, setAction] = useState<UserAction>();
     const [pending, setPending] = useState(false);
     const [link, setLink] = useState<AccountLink>();
     const [error, setError] = useState("");
     const [copied, setCopied] = useState(false);
-    const title = action ? actions[action][0] : user ? "管理账号" : "邀请用户";
+    const [sessions, setSessions] = useState<ManagedSession[]>([]);
+    const [session, setSession] = useState<ManagedSession>();
+    const title = session ? "下线指定会话" : action ? actions[action][0] : user ? "管理账号" : "邀请用户";
+    useEffect(() => {
+        if (!user?.sessions) return;
+        void canvasApi<ManagedSession[]>(`${endpoint}/${user.id}/sessions`).then(setSessions).catch(reason => setError(errorMessage(reason)));
+    }, [user]);
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -109,7 +115,7 @@ function UserDialog({ selected, close, changed }: { selected: ManagedUser | "cre
         setPending(true);
         setError("");
         try {
-            const result = user ? await canvasApi<AccountLink | undefined>(`${endpoint}/${user.id}/actions`, { action, password: form.get("password") })
+            const result = user ? await canvasApi<AccountLink | undefined>(`${endpoint}/${user.id}/actions`, { action, session: session?.id, password: form.get("password") })
                 : await canvasApi<AccountLink>(endpoint, { username: form.get("username") });
             if (result) setLink(result);
             else close();
@@ -132,9 +138,13 @@ function UserDialog({ selected, close, changed }: { selected: ManagedUser | "cre
                 }}>{copied ? <Check /> : <Copy />}{copied ? "已复制" : "复制链接"}</Button>
             </> : user && !action ? <>
                 <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
-                <div className="divide-y">{available(user).map(id => <Button key={id} variant="ghost" className="h-12 w-full justify-between rounded-none" onClick={() => setAction(id)}>{actions[id][0]}<ChevronRight /></Button>)}</div>
+                {sessions.length > 0 && <ul className="divide-y border-y">{sessions.map(item => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                    <div>{date(item.createdAt)} 登录<p className="text-xs text-muted-foreground">{date(item.expiresAt)} 到期 · {item.id.slice(0, 8)}</p></div>
+                    {item.current ? <span className="text-muted-foreground">当前会话</span> : <Button variant="ghost" className="h-11" onClick={() => { setSession(item); setAction("logout"); }}>下线</Button>}
+                </li>)}</ul>}
+                {!own && <div className="divide-y">{available(user).map(id => <Button key={id} variant="ghost" className="h-12 w-full justify-between rounded-none" onClick={() => setAction(id)}>{actions[id][0]}<ChevronRight /></Button>)}</div>}
             </> : <form className="grid gap-4" onSubmit={submit}>
-                {action ? <><p>{actions[action][1]}</p><label className="grid gap-2">验证管理员密码<Input name="password" type="password" autoComplete="current-password" className="h-11" required /></label></>
+                {action ? <><p>{session ? `只撤销 ${date(session.createdAt)} 登录的会话 ${session.id.slice(0, 8)}，其他设备保持登录。` : actions[action][1]}</p><label className="grid gap-2">验证管理员密码<Input name="password" type="password" autoComplete="current-password" className="h-11" required /></label></>
                     : <label className="grid gap-2">登录名<Input name="username" autoComplete="off" placeholder="可使用中文、字母、数字及 _.@-" className="h-11" required /></label>}
                 <Button className="h-11" type="submit" disabled={pending}>{pending ? "正在处理…" : action ? `确认${title}` : "生成邀请链接"}</Button>
             </form>}

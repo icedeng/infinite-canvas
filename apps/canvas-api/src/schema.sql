@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS canvas.sessions (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_owner ON canvas.sessions(user_id, expires_at);
+ALTER TABLE canvas.sessions ADD COLUMN IF NOT EXISTS public_id uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS session_public_id ON canvas.sessions(public_id);
 CREATE TABLE IF NOT EXISTS canvas.audit_logs (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     actor_id uuid REFERENCES canvas.users,

@@ -8,12 +8,14 @@ import { bindAccount, CanvasApiError, canvasApi, errorMessage } from "@/lib/canv
 import { AccountForm } from "@/pages/auth";
 import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
+import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { ProjectsPage } from "@/pages/projects";
 import type { CloudEditor } from "@/pages/projects/editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
-const storagePage = location.pathname === "/admin/storage";
+const sections = { overview: "概览与用量", users: "用户与邀请", storage: "对象存储", audit: "操作审计" };
+const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
 if (activation) history.replaceState(null, "", "/activate");
@@ -81,11 +83,10 @@ function Wayvia() {
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : !adminPage ? <ProjectsPage />
             : account.admin ? <>
-                <nav aria-label="系统管理" className="flex gap-2 border-b px-5 sm:px-10">
-                    <Button asChild variant="ghost" className="h-12 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href="/admin/users" aria-current={!storagePage ? "page" : undefined}>用户与邀请</a></Button>
-                    <Button asChild variant="ghost" className="h-12 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href="/admin/storage" aria-current={storagePage ? "page" : undefined}>对象存储</a></Button>
+                <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">
+                    {Object.entries(sections).map(([id, title]) => <Button key={id} asChild variant="ghost" className="h-12 shrink-0 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href={`/admin/${id}`} aria-current={section === id ? "page" : undefined}>{title}</a></Button>)}
                 </nav>
-                {storagePage ? <StoragePage /> : <UsersPage account={account} />}
+                {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
             </>
             : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">需要管理员权限</h1>
                 <a className="mt-3 inline-block underline" href="/canvas">返回我的画布</a></main>)}

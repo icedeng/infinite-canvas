@@ -63,7 +63,11 @@ profiles.post("/:id/test", async (req, res) => {
         if (!saved.rowCount) throw new ApiError(409, "配置已变化，请重新测试");
         res.json(result);
     } catch (error) {
-        await db.query("UPDATE canvas.storage_profiles SET problem = $2 WHERE id = $1 AND credentials = $3 AND probe_id IS NULL AND checked_at IS NULL", [p.id, error instanceof ApiError ? error.message : "服务端验证失败", p.credentials]);
+        await transaction(async client => {
+            const actor = await admin(req, client);
+            await client.query("UPDATE canvas.storage_profiles SET problem = $2 WHERE id = $1 AND credentials = $3 AND probe_id IS NULL AND checked_at IS NULL", [p.id, error instanceof ApiError ? error.message : "服务端验证失败", p.credentials]);
+            await client.query(`INSERT INTO canvas.audit_logs (actor_id, action, resource_id, request_id) VALUES ($1,'storage.test.failed',$2,$3)`, [actor.id, p.id, res.locals.requestId]);
+        });
         throw error;
     }
 });

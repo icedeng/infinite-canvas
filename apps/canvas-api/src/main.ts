@@ -8,6 +8,7 @@ import { ApiError } from "./session.js";
 import { users } from "./users.js";
 import { projects } from "./projects.js";
 import { library } from "./library.js";
+import { overview } from "./overview.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -24,6 +25,7 @@ app.use("/api/canvas/library", express.json({ limit: config.CANVAS_PROJECT_BYTES
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
 app.use("/api/canvas/admin/users", users);
+app.use("/api/canvas/admin", overview);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
     await db.query("SELECT 1 FROM canvas.storage_profiles, canvas.assets LIMIT 0");
     const { profiles } = await import("./profiles.js");

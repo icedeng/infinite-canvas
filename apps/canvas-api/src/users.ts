@@ -5,7 +5,7 @@ import { z } from "zod";
 import { accountName, userAction, type AccountLink, type ManagedUser } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { audit, db, transaction } from "./db.js";
-import { admin, ApiError, digest, token } from "./session.js";
+import { admin, ApiError, digest, sessionId, token } from "./session.js";
 
 export const users = Router();
 users.get("/", async (req, res) => {
@@ -49,8 +49,11 @@ users.post("/", async (req, res) => {
 users.post("/:id/actions", async (req, res) => {
     const user = await admin(req);
     const id = z.string().uuid().parse(req.params.id);
-    const { action, password } = z.object({ action: userAction, password: z.string().min(1) }).strict().parse(req.body);
-    if (id === user.id) throw new ApiError(409, "请由另一名管理员处理当前登录账号");
+    const { action, password, session } = z.object({
+        action: userAction, password: z.string().min(1), session: z.string().uuid().optional(),
+    }).strict().parse(req.body);
+    if (session && action !== "logout") throw new ApiError(400, "仅下线操作可指定会话");
+    if (!session && id === user.id) throw new ApiError(409, "请由另一名管理员处理当前登录账号");
     const { rows: [credentials] } = await db.query("SELECT password_hash FROM canvas.users WHERE id = $1", [user.id]);
     if (!await verify(credentials.password_hash, password)) throw new ApiError(403, "管理员密码验证失败");
     const result = await transaction(async client => {
@@ -64,7 +67,14 @@ users.post("/:id/actions", async (req, res) => {
             : ["reset", "revoke", "logout", "disable", target.admin ? "demote" : "promote"];
         if (!allowed.includes(action)) throw new ApiError(409, "账号状态已变化，请刷新列表");
         let link: AccountLink | undefined;
-        if (action === "invite" || action === "reset") {
+        if (session) {
+            const removed = await client.query(`DELETE FROM canvas.sessions
+                WHERE user_id = $1 AND public_id = $2 AND expires_at > now() AND digest <> $3`, [id, session, sessionId(req)]);
+            if (!removed.rowCount) throw new ApiError(409, "无法下线当前会话或会话已失效，请刷新");
+            await client.query(`INSERT INTO canvas.audit_logs (actor_id, subject_id, action, resource_id, request_id)
+                VALUES ($1,$2,'session.revoke',$3,$4)`, [actor.id, id, session, res.locals.requestId]);
+            return;
+        } else if (action === "invite" || action === "reset") {
             link = await issue(client, id, action);
         } else {
             if (action !== "logout") await revoke(client, id);
@@ -80,4 +90,13 @@ users.post("/:id/actions", async (req, res) => {
     });
     if (result) res.json(result);
     else res.sendStatus(204);
+});
+
+users.get("/:id/sessions", async (req, res) => {
+    await admin(req);
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await db.query(`SELECT public_id AS id, created_at AS "createdAt", expires_at AS "expiresAt",
+        digest = $2 AS current FROM canvas.sessions WHERE user_id = $1 AND expires_at > now()
+        ORDER BY created_at DESC`, [id, sessionId(req)]);
+    res.json(rows);
 });

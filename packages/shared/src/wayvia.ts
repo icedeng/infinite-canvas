@@ -35,3 +35,32 @@ export type ProjectSummary = Pick<CanvasDocument, "id" | "title" | "createdAt" |
 };
 export type CloudProject = { document: CanvasDocument; revision: number };
 export type ProjectList = { items: ProjectSummary[]; next: string | null };
+
+export type ManagedSession = { id: string; createdAt: string; expiresAt: string; current: boolean };
+export type AccountUsage = {
+    username: string;
+    projects: number;
+    originals: number;
+    previews: number;
+    pending: number;
+    bytes: string;
+};
+export type AdminOverview = {
+    at: string;
+    active: number;
+    pending: number;
+    disabled: number;
+    sessions: number;
+    storage: string | null;
+    storageConfigured: boolean;
+    usage: AccountUsage[];
+};
+export type AuditEvent = {
+    id: string;
+    actor: string | null;
+    subject: string | null;
+    action: string;
+    resourceId: string | null;
+    requestId: string;
+    createdAt: string;
+};
