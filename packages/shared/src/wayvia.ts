@@ -11,3 +11,19 @@ export type ManagedUser = WayviaAccount & {
     linkExpires: string | null;
 };
 export type AccountLink = { url: string; expires: string };
+
+export type StorageProfile = {
+    id: string;
+    name: string;
+    endpoint: string;
+    region: string;
+    bucket: string;
+    prefix: string;
+    pathStyle: boolean;
+    keyHint: string | null;
+    status: "active" | "history" | "draft";
+    checkedAt: string | null;
+    problem: string | null;
+    references: number;
+};
+export type StorageProbe = { id: string; put: string; get: string; content: string };

@@ -20,10 +20,18 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use("/api/canvas/auth", auth);
 app.use("/api/canvas/admin/users", users);
+if (process.env.CANVAS_MASTER_KEY_FILE) {
+    await db.query("SELECT 1 FROM canvas.storage_profiles, canvas.assets LIMIT 0");
+    const { profiles } = await import("./profiles.js");
+    const { assets } = await import("./assets.js");
+    app.use("/api/canvas/admin/storage-profiles", profiles);
+    app.use("/api/canvas/assets", assets);
+}
 app.use((_req, res) => res.status(404).json({ error: "接口不存在" }));
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof ApiError) res.status(error.status).json({ error: error.message });
-    else if (error instanceof ZodError || error.type === "entity.parse.failed") res.status(400).json({ error: "请检查账号、密码及提交内容" });
+    else if (error instanceof ZodError || error.type === "entity.parse.failed") res.status(400).json({ error: "请检查提交内容和格式" });
+    else if (error.type === "entity.too.large") res.status(413).json({ error: "请求内容超过服务允许的大小" });
     else {
         console.error("画布服务请求失败", res.locals.requestId, error.code ?? error.name);
         res.status(500).json({ error: "服务暂不可用，请稍后重试", requestId: res.locals.requestId });

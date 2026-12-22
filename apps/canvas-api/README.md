@@ -1,6 +1,6 @@
 # Wayvia Canvas API
 
-独立邀请制服务。原 Web、CLI 和桌面入口保持原有存储方式。当前阶段仅提供账号和用户管理，未接入云端作品或模型服务。暂不面向公网开放。
+独立邀请制服务。原 Web、CLI 和桌面入口保持原有存储方式。当前提供账号管理和私有媒体存储，尚未接入模型服务。暂不面向公网开放。
 
 使用 Node.js 24 和仓库指定的 pnpm，在仓库根目录安装依赖。用独立 PostgreSQL 数据库，在本机设置以下环境变量。不要把实际密码或数据库连接串提交到 Git。
 
@@ -21,3 +21,17 @@ pnpm --filter @infinite-canvas/canvas-api start
 初始化命令只创建 `canvas` schema 和所需表、索引，不删除旧库。为运行账号授予 schema 的 USAGE、业务表的 SELECT/INSERT/UPDATE/DELETE、审计表的 INSERT 和必要的序列权限。已有管理员时 `init-admin` 拒绝重复执行。数据库连接、初始化或权限失败时先排查配置，不能通过删库重置。
 
 本地开发另开终端，提供相同的 `CANVAS_PORT`，执行 `pnpm --filter @infinite-canvas/web dev:wayvia`。用设置的源打开 `/admin/users`。正式环境同源转发 `/api/canvas/*`，保留路径与 Origin，禁用 API 缓存及敏感请求体日志。激活链接含一次性凭据，仅交付对应的受邀人，不能粘贴到公开页面、日志或工单。
+
+## 私有媒体存储
+
+挂载 `CANVAS_MASTER_KEY_FILE` 后启用存储模块。该文件存放随机生成的 32 字节主密钥，以 64 位十六进制文本编码，限制为服务身份可读，独立于数据库备份。更换文件会使原有密文无法读取。未挂载时仍可管理账号，媒体接口未开放。
+
+| 变量 | 含义 |
+| --- | --- |
+| `CANVAS_S3_ORIGINS` | 逗号分隔的 S3 API 源，使用 HTTPS，末尾无斜杠。本机 HTTP 开发可指定回环地址 `http://127.0.0.1:端口`。保留历史桶的源 |
+| `CANVAS_UPLOAD_SECONDS`、`CANVAS_READ_SECONDS` | PUT 和 GET 签名的有效秒数，显式设置正整数。过期后需重新申请，签发的地址有效期内可以重复使用 |
+| `CANVAS_MAX_UPLOAD_BYTES` | 单文件允许字节数，显式设置正整数。超出时拒绝签发。当前只支持单次 PUT 和条件复制，按供应商两项能力中较小者设置 |
+
+1. 新建私有桶，给服务身份授权专用前缀内的读、写、条件复制和删除。桶 CORS 只允许站点源的 PUT、GET、HEAD 及所需的 Content-Type 和 Range 请求头。签名 URL 含临时授权信息，不记录到日志。
+2. 在 `/admin/storage` 新增配置。验证会写入 `checks/`，并分别核对服务端读写、浏览器上传和浏览器读取。通过后才可启用。启用同目标的新版本将同步更新同一位置的历史凭据，切换桶时需保留旧桶读取权限。
+3. `/assets/uploads` 返回暂存上传授权。客户端上传后调用 `/assets/:id/complete`，确认实际类型、大小和条件复制成功后才能通过 `/assets/read-urls` 读取。以上路径均位于 `/api/canvas` 下。`staging/` 和 `checks/` 可能残留中断的临时文件，尚未自动清理。不要对正式 `assets/` 配置临时文件清理规则。

@@ -6,8 +6,10 @@ import type { WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
 import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 import { AccountForm } from "@/pages/auth";
+import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
 
+const storagePage = location.pathname === "/admin/storage";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
 if (activation) history.replaceState(null, "", "/activate");
@@ -54,7 +56,13 @@ function Wayvia() {
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
-            : account.admin ? <UsersPage account={account} />
+            : account.admin ? <>
+                <nav aria-label="系统管理" className="flex gap-2 border-b px-5 sm:px-10">
+                    <Button asChild variant="ghost" className="h-12 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href="/admin/users" aria-current={!storagePage ? "page" : undefined}>用户与邀请</a></Button>
+                    <Button asChild variant="ghost" className="h-12 rounded-none aria-[current=page]:border-b-2 aria-[current=page]:border-primary"><a href="/admin/storage" aria-current={storagePage ? "page" : undefined}>对象存储</a></Button>
+                </nav>
+                {storagePage ? <StoragePage /> : <UsersPage account={account} />}
+            </>
             : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">{location.pathname.startsWith("/admin") ? "需要管理员权限" : "已登录 Wayvia"}</h1>
                 <p className="mt-3 text-muted-foreground">云端画布尚未开放。当前账号已可使用，无需再次激活。</p></main>)}
     </div>;

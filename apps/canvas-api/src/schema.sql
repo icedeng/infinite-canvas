@@ -36,3 +36,33 @@ CREATE TABLE IF NOT EXISTS canvas.audit_logs (
     request_id uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS canvas.storage_profiles (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    endpoint text NOT NULL,
+    region text NOT NULL,
+    bucket text NOT NULL,
+    prefix text NOT NULL,
+    path_style boolean NOT NULL,
+    credentials text NOT NULL,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'history')),
+    checked_at timestamptz,
+    problem text,
+    probe_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_storage ON canvas.storage_profiles (status) WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS canvas.assets (
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    profile_id uuid NOT NULL REFERENCES canvas.storage_profiles,
+    mime text NOT NULL,
+    bytes bigint NOT NULL CHECK (bytes > 0),
+    object_key text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS asset_profile ON canvas.assets(profile_id);
+ALTER TABLE canvas.audit_logs ADD COLUMN IF NOT EXISTS resource_id uuid;
+ALTER TABLE canvas.storage_profiles ADD COLUMN IF NOT EXISTS key_hint text;
