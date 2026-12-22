@@ -4,10 +4,11 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { cloudScriptLabels, reviewStates, taskKinds as types, taskStates as states, type AssignedOutput, type FaultSummary, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
+import { RecoveryDialog } from "./tasks/recovery";
 
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const layout = "mx-auto w-full max-w-6xl px-5 py-8 sm:px-10 sm:py-12";
-type Page = { items: (GenerationSummary & { outputCount: number })[]; next: string | null };
+type Page = { items: (GenerationSummary & { outputCount: number })[]; next: string | null; mediaEnabled:boolean };
 
 export function TasksPage() {
     const id = location.pathname.split("/")[3];
@@ -127,10 +128,13 @@ function localTime(value:string | null) {
 function TaskList() {
     const params = new URLSearchParams(location.search);
     const [page, setPage] = useState<Page>();
+    const [selection,setSelection] = useState<string[]>([]);
+    const [recover,setRecover] = useState(false);
     const [error, setError] = useState("");
     const [pending, setPending] = useState(false);
     async function load() {
         setPending(true);
+        setSelection([]);
         setError("");
         const query = new URLSearchParams(location.search);
         query.set("count", "30");
@@ -157,6 +161,7 @@ function TaskList() {
     if (page?.next) next.set("before", page.next);
     const first = new URLSearchParams(params);
     first.delete("before");
+    const media = page?.mediaEnabled ? page.items.filter(item => ["image","audio","video"].includes(item.kind)) : [];
     return <main className={layout}>
         <h1 className="text-2xl font-semibold tracking-tight">全站任务与结果</h1>
         <p className="mt-2 text-sm text-muted-foreground">查询所有账号保留的生成记录，包含已禁用账号。查看详情和预览结果会记录在操作审计中。</p>
@@ -186,9 +191,23 @@ function TaskList() {
         </form>
         {pending && <p role="status">正在读取任务…</p>}
         {error && <p role="alert" className="text-destructive">{error}</p>}
+        {!pending && media.length>0 && <div className="mb-3 flex flex-wrap items-center gap-4 text-sm">
+            <label className="flex items-center gap-2">
+                <input type="checkbox" className="size-4" checked={selection.length===media.length}
+                    ref={input => { if (input) input.indeterminate=selection.length>0 && selection.length<media.length; }}
+                    onChange={event => setSelection(event.target.checked ? media.map(row => row.id) : [])} />
+                本页媒体任务
+            </label>
+            <Button variant="outline" disabled={!selection.length} onClick={() => setRecover(true)}>预览批量恢复 · {selection.length}</Button>
+        </div>}
+        {recover && page && <RecoveryDialog tasks={page.items.filter(row => selection.includes(row.id))}
+            close={changed => {setRecover(false);if (changed) void load();}} />}
         {!pending && page && <ul className="divide-y border-y">
-            {page.items.map(row => <li key={row.id}>
-                <a className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-2 py-4 hover:bg-muted/40 md:grid-cols-[1fr_1fr_11rem_6rem_auto]" href={`/admin/tasks/${row.id}${location.search}`}>
+            {page.items.map(row => <li key={row.id} className="flex items-center">
+                {media.length>0 && <div className="w-7 shrink-0">{media.includes(row) && <input type="checkbox" className="size-4"
+                    aria-label={`选择任务 ${row.id}`} checked={selection.includes(row.id)}
+                    onChange={event => setSelection(event.target.checked ? [...selection,row.id] : selection.filter(id => id!==row.id))} />}</div>}
+                <a className="grid min-w-0 flex-1 grid-cols-[1fr_auto_auto] items-center gap-3 px-2 py-4 hover:bg-muted/40 md:grid-cols-[1fr_1fr_11rem_6rem_auto]" href={`/admin/tasks/${row.id}${location.search}`}>
                     <div className="min-w-0"><strong className="block truncate font-medium">{row.username}</strong><span className="text-sm text-muted-foreground">{types[row.kind]} · {row.outputCount} 项结果</span>
                         <p className="truncate text-sm md:hidden">{row.model} · {date(row.createdAt)}</p></div>
                     <div className="hidden min-w-0 md:block"><p className="truncate" title={row.model}>{row.model}</p><p className="truncate text-xs text-muted-foreground" title={row.id}>{row.id}</p></div>
@@ -213,7 +232,7 @@ function TaskDetail({ id }: { id: string }) {
     const [error, setError] = useState("");
     const [pending,setPending] = useState(false);
     const cancel = data && ["image","audio","video"].includes(data.kind) && ["queued","running","waiting"].includes(data.status);
-    const resume = data?.suspended && data.status !== "queued";
+    const resume = data?.suspended && ["waiting","partial","archive_failed"].includes(data.status);
     async function control(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);

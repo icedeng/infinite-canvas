@@ -175,6 +175,8 @@ async function archive(job: Job, signal: AbortSignal, originals: (Buffer | undef
 async function execute(job: Job, signal: AbortSignal) {
     if (job.status === "running") return release(job,"unknown",uncertain);
     if (job.status === "archiving") return archive(job,signal);
+    // 只有首次排队可提交生成。等待查询时缺少上游编号，不能降级成新请求。
+    if (job.status!=="queued" && !job.remote_id) return release(job,"unknown",uncertain);
     const input = job.input;
     const originals: (Buffer | undefined)[] = [];
     const sources: string[] = [];

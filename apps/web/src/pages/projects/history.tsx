@@ -99,7 +99,7 @@ export function GenerationHistory() {
                     {task.outputs.map(item => <Button key={item.id} disabled={pending || item.review==="restricted"} variant="outline" onClick={() => void open(task,item)}>
                         结果 {item.ordinal+1} · {item.review ? reviewStates[item.review] : "查看"}
                     </Button>)}
-                    {mediaEnabled && task.taskId && task.suspended && <Button disabled={pending} onClick={() => setAction({ task,resume: true })}>{task.status === "queued" ? "继续排队" : task.status === "waiting" ? "继续查询" : "补归档"}</Button>}
+                    {mediaEnabled && task.taskId && task.suspended && ["queued","waiting","partial","archive_failed"].includes(task.status) && <Button disabled={pending} onClick={() => setAction({ task,resume: true })}>{task.status === "queued" ? "继续排队" : task.status === "waiting" ? "继续查询" : "补归档"}</Button>}
                     {mediaEnabled && task.taskId && ["queued","running","waiting"].includes(task.status) && <Button disabled={pending} variant="ghost" onClick={() => setAction({ task,resume: false })}>取消任务</Button>}
                 </div>
             </li>)}

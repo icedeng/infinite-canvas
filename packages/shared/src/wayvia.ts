@@ -268,6 +268,11 @@ export type FaultSummary = Pick<GenerationSummary,"id"|"requestId"|"kind"|"statu
 export type GenerationDetail = GenerationSummary & {
     outputs: GenerationOutput[]; suspended: boolean; requested:number|null; received:number|null;
 };
+export const recoveryActions = {waiting:"继续查询视频", archiving:"补归档"};
+export type RecoveryItem = {
+    id:string; action:keyof typeof recoveryActions | null; stamp:string|null; skip:string|null;
+};
+export type RecoveryList = {items:RecoveryItem[]; requestId:string};
 export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
     taskId: string | null; projectTitle:string; projectDeleted:boolean;
     outputs: { id: string; ordinal: number; mime: string | null; review:keyof typeof reviewStates|null }[];

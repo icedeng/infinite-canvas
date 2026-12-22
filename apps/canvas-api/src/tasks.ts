@@ -69,7 +69,8 @@ tasks.get("/", async (req, res) => {
         AND ($10::text IS NULL OR t.provider_host=$10) AND ($11::text IS NULL OR t.script_id=$11)
         ORDER BY t.created_at DESC,t.id DESC LIMIT $9`,
     [query.id,query.username,query.model,query.kind,query.status,query.from,query.to,query.before,query.count + 1,query.host,query.script]);
-    res.json({ items: rows.slice(0, query.count), next: rows.length > query.count ? rows[query.count - 1].id : null });
+    res.json({ items: rows.slice(0, query.count), next: rows.length > query.count ? rows[query.count - 1].id : null,
+        mediaEnabled:!!process.env.CANVAS_MEDIA_WORKERS });
 });
 
 tasks.get("/duty",async (req,res) => {

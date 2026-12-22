@@ -7,6 +7,7 @@ import { account, admin, ApiError, recheck } from "./session.js";
 import { connection } from "./channels.js";
 import { db, transaction } from "./db.js";
 import { checkGeneration } from "./quotas.js";
+import { recovery, recoveryAction } from "./media-recovery.js";
 
 const positive = z.coerce.number().int().positive();
 export const timing = z.object({
@@ -132,8 +133,12 @@ async function control(req: Request, res: Response, management: boolean) {
         if (operation === "cancel" && ["queued","waiting","running"].includes(job.status)) {
             status = job.status === "queued" ? "cancelled" : "unknown";
             problem = status === "unknown" ? "已停止本地处理，上游取消未确认，可能仍会计费。请先到原渠道核实。" : "已取消排队";
-        } else if (operation === "resume" && job.suspended && (job.sources || job.remote_id || (!management && job.status === "queued"))) {
-            status = job.sources ? "archiving" : job.remote_id ? "waiting" : "queued";
+        } else if (operation === "resume" && job.suspended) {
+            const action = recoveryAction(job);
+            if (!action && (management || job.status!=="queued" || job.remote_id || job.sources)) {
+                throw new ApiError(409,"当前任务没有可继续查询或归档的结果");
+            }
+            status = action ?? "queued";
             if (status === "queued") {
                 const auth = await connection(job.user_id,job.input.groupId,job.input.revision,job.input,client);
                 if (job.key_version !== auth.version) throw new ApiError(409,"原渠道凭据已变化，无法继续排队");
@@ -150,6 +155,7 @@ async function control(req: Request, res: Response, management: boolean) {
     else res.json(await snapshot(result.user_id, result.client_id));
 }
 media.post("/:id/:action", (req,res) => control(req,res,false));
+queue.use("/queues/recovery",recovery);
 queue.post("/tasks/:id/:action", (req,res) => control(req,res,true));
 queue.get("/queues", async (req,res) => {
     await admin(req);

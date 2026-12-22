@@ -30,6 +30,7 @@ const actions: Record<string, string> = {
     "queue.accept.resume": "接收并调度任务", "queue.closed.resume": "停止接收并调度已有任务",
     "task.cancel.cancelled": "取消排队", "task.cancel.unknown": "停止处理，待核实上游",
     "task.resume.queued": "恢复排队", "task.resume.waiting": "恢复视频查询", "task.resume.archiving": "补归档",
+    "task.resume.skipped":"复核时跳过恢复",
     "task.preview": "授权查看生成结果", "task.detail": "查看任务详情",
     "task.preview.denied": "拒绝查看生成结果", "task.detail.denied": "拒绝查看任务详情",
     bootstrap: "初始化管理员", login: "登录", activate: "激活账号", "password-reset": "完成密码重置",
