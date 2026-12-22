@@ -297,6 +297,19 @@ END $$;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS sha256 text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS original_mime text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS reserved_until timestamptz;
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS upload_expires_at timestamptz;
+CREATE TABLE IF NOT EXISTS canvas.staging_checks (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset_id uuid NOT NULL REFERENCES canvas.assets,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    etag text,
+    bytes bigint,
+    state text NOT NULL CHECK (state IN ('candidate','active','protected','absent','unavailable','changed','removed','uncertain')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    checked_at timestamptz,
+    reason text
+);
+CREATE INDEX IF NOT EXISTS staging_by_asset ON canvas.staging_checks(asset_id,created_at DESC);
 CREATE OR REPLACE VIEW canvas.visible_assets AS
     SELECT a.* FROM canvas.assets a
     WHERE NOT EXISTS (

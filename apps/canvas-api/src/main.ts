@@ -68,9 +68,11 @@ if (process.env.CANVAS_MASTER_KEY_FILE) {
     app.use("/api/canvas/admin/model-policies", policies);
 }
 if (process.env.CANVAS_MASTER_KEY_FILE && process.env.CANVAS_S3_ORIGINS) {
-    await db.query("SELECT 1 FROM canvas.storage_profiles, canvas.assets LIMIT 0");
+    await db.query("SELECT a.upload_expires_at FROM canvas.storage_profiles,canvas.assets a,canvas.staging_checks LIMIT 0");
     const { profiles } = await import("./profiles.js");
     const { assets } = await import("./assets.js");
+    const { staging } = await import("./staging.js");
+    app.use("/api/canvas/admin/staging",staging);
     app.use("/api/canvas/admin/storage-profiles", profiles);
     app.use("/api/canvas/assets", assets);
 }

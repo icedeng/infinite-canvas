@@ -8,6 +8,7 @@ import { canvasApi, CanvasApiError, errorMessage } from "@/lib/canvas-api";
 const page = "mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12";
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const actions: Record<string, string> = {
+    "staging.preview":"预演暂存清理", "staging.removed":"移除暂存副本", "staging.stopped":"停止暂存清理",
     ops:"设为运维", reviewer:"设为内容审核员", member:"恢复普通用户",
     "channel.pause": "暂停个人渠道", "channel.resume": "恢复个人渠道",
     "review.pending": "标记待复核", "review.verified": "核实结果并解除限制", "review.restricted": "限制结果展示",

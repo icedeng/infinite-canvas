@@ -48,7 +48,12 @@ assets.post("/uploads", async (req, res) => {
     try {
         const p = await profile(asset.profile_id);
         const store = storage(p);
-        try { res.status(201).json({ id, url: await store.upload(`${p.prefix}/staging/${asset.user_id}/${id}`, mime, bytes) }); }
+        try {
+            const url = await store.upload(`${p.prefix}/staging/${asset.user_id}/${id}`, mime, bytes);
+            // 取消预占不能提前使已签发的上传授权失效。独立保留签名到期时间。
+            await db.query("UPDATE canvas.assets SET upload_expires_at=$2 WHERE id=$1",[id,new Date(Date.now()+uploadSeconds*1000)]);
+            res.status(201).json({ id,url });
+        }
         finally { store.close(); }
     } catch (error) {
         await cancel(asset.user_id,id);

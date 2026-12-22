@@ -27,6 +27,15 @@ export type ManagedChannel = {
 export type MemberNotice = {
     id: string; topic: "review" | "channel"; message: string; createdAt: string; read: boolean; media: boolean;
 };
+export const stagingStates = {
+    candidate:"可清理暂存副本",active:"上传授权或预占仍有效",protected:"保留，无法确认清理条件",
+    absent:"暂存副本不存在",unavailable:"无法访问存储，已停止",changed:"对象已变化，需重新核对",
+    removed:"已移除暂存副本",uncertain:"删除结果待核实，请重新巡检",
+};
+export type StagingCheck = {
+    id:string; assetId:string; state:keyof typeof stagingStates; bytes:string|null; username:string;
+    profile:string; actor:string; createdAt:string; checkedAt:string|null; reason:string|null;
+};
 export type QueueRule = { paused:boolean; accepting:boolean };
 export type QueueEvent = {
     version:number; target:string; at:string; username:string; reason:string; previous:QueueRule; current:QueueRule;

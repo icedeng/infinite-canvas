@@ -49,8 +49,8 @@ export function readCredentials(profile: StoredProfile) {
     return credentials.parse(JSON.parse(unseal(profile.id, profile.credentials)));
 }
 
-export async function profile(id: string) {
-    const { rows } = await db.query<StoredProfile>(`SELECT ${fields}, p.credentials, p.probe_id AS "probeId" FROM canvas.storage_profiles p WHERE id = $1`, [id]);
+export async function profile(id: string,client:Pick<typeof db,"query">=db) {
+    const { rows } = await client.query<StoredProfile>(`SELECT ${fields}, p.credentials, p.probe_id AS "probeId" FROM canvas.storage_profiles p WHERE id = $1`, [id]);
     if (!rows.length) throw new ApiError(404, "存储配置不存在");
     return rows[0];
 }
@@ -72,6 +72,9 @@ export function storage(p: StoredProfile) {
             return new Blob([new Uint8Array(await Body.transformToByteArray())], { type: ContentType });
         },
         remove: (key: string) => client.send(new DeleteObjectCommand(object(key))),
+        removeStaging: (user:string,id:string,etag:string) => client.send(new DeleteObjectCommand({
+            ...object(`${p.prefix}/staging/${user}/${id}`),IfMatch:etag,
+        })),
         head: (key: string) => client.send(new HeadObjectCommand(object(key))),
         async digest(key: string, etag: string) {
             const { Body } = await client.send(new GetObjectCommand({ ...object(key), IfMatch: etag }));
