@@ -17,6 +17,16 @@ export const channelDefaults = z.object({
 }).partial().strict();
 export type ChannelDefaults = z.infer<typeof channelDefaults>;
 export type CloudChannels = { channels: ModelChannel[]; revision: number; defaults: ChannelDefaults };
+export type ManagedChannel = {
+    id: string; name: string; host: string; revision: number; version: number;
+    paused: boolean; reason: string | null; groups: number; configured: number; models: number;
+    protocols: (typeof cloudScripts)[number][]; lastAt: string | null; lastStatus: string | null;
+    lastFailure: string | null; failureAt: string | null;
+    queued: number; suspended: number; running: number;
+};
+export type MemberNotice = {
+    id: string; topic: "review" | "channel"; message: string; createdAt: string; read: boolean; media: boolean;
+};
 export type ModelPolicy = {
     version: number;
     allowHosts: string[];
@@ -56,7 +66,7 @@ export const siteSettings = z.object({
 }).strict().refine(s => !s.starts || !s.ends || Date.parse(s.starts) < Date.parse(s.ends), "公告结束时间必须晚于生效时间");
 export type SiteSettings = z.infer<typeof siteSettings>;
 export type SiteVersion = { version: number; settings: SiteSettings; updatedAt: string; actor: string | null };
-export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience">;
+export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience"> & { unread?:number };
 export const backupComponents = { database: "PostgreSQL", objects: "S3 版本或副本", master: "加密主密钥" };
 export const backupResults = { saved: "备份成功", failed: "备份失败", verified: "恢复演练通过", invalid: "恢复演练失败", requested: "申请恢复" };
 export const incidentStates = { open: "待处理", acknowledged: "已确认", recovered: "已恢复", closed: "已关闭" };

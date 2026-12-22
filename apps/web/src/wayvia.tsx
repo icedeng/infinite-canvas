@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { LogOut, Moon, Sun } from "lucide-react";
+import { Bell, LogOut, Moon, Sun } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import type { SiteStatus, WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
@@ -10,6 +10,7 @@ import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
 import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { PolicyPage } from "@/pages/admin/policy";
+import { ManagedChannelsPage } from "@/pages/admin/channels";
 import { TasksPage } from "@/pages/admin/tasks";
 import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
@@ -19,6 +20,7 @@ import { PluginsPage } from "@/pages/admin/plugins";
 import { SecurityPage } from "@/pages/admin/security";
 import { ProjectsPage } from "@/pages/projects";
 import { MediaHistory } from "@/pages/projects/history";
+import { NoticesPage } from "@/pages/projects/notices";
 import type { CloudEditor } from "@/pages/projects/editor";
 import type { ChannelSettings } from "@/pages/projects/channels";
 
@@ -26,7 +28,7 @@ const adminPage = location.pathname === "/admin" || location.pathname.startsWith
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const sections = {
     overview: "概览与用量", users: "用户与邀请", security: "账号安全", quotas: "平台配额",
-    tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
+    tasks: "任务与结果", channels: "个人渠道", policy: "模型访问", inventory: "作品与资产", storage: "对象存储",
     site: "站点与维护", plugins: "已审核插件", operations: "运行与恢复", audit: "操作审计",
 };
 const section = location.pathname.split("/")[2] || "overview";
@@ -47,8 +49,8 @@ function Wayvia() {
     const [site,setSite] = useState<SiteStatus>();
     useEffect(() => {
         let request: AbortController | undefined;
-        function refresh() {
-            if (projectId && account) {
+        function refresh(event?:Event) {
+            if (projectId && account && event?.type!=="notices") {
                 void import("@workbench/lib/plugins/manager").then(({ refreshPlugins }) => refreshPlugins())
                     .then(() => setPluginError(""),() => setPluginError("无法更新已审核插件清单，请检查网络"));
             }
@@ -62,6 +64,7 @@ function Wayvia() {
         refresh();
         const events = account ? new EventSource("/api/canvas/site/events") : undefined;
         events?.addEventListener("message",refresh);
+        events?.addEventListener("notices",refresh);
         window.addEventListener("focus",refresh);
         return () => {
             request?.abort();
@@ -121,14 +124,17 @@ function Wayvia() {
         <SiteNotice status={site} />{pluginError && <p role="alert" className="px-5 py-2 text-sm">{pluginError}</p>}
     </>} />;
     return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
-        <header className="flex min-h-16 items-center gap-3 border-b px-5 sm:px-10">
+        <header className="flex min-h-16 items-center gap-1 border-b px-2 sm:gap-3 sm:px-10">
             <img src="/logo.svg" alt="" className="size-7 shrink-0 dark:invert" />
             <span className="max-w-[35vw] truncate text-lg font-semibold tracking-tight">{site?.title ?? "Wayvia"}</span>
             <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
-            <div className="ml-auto flex min-w-0 items-center gap-1">
+            <div className="ml-auto flex items-center gap-1 sm:min-w-0">
                 {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/users"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
                 <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
-                {account && <><span className="mx-2 truncate">{account.username}</span><Button variant="ghost" disabled={exiting} onClick={exit}><LogOut />退出</Button></>}
+                {account && <>
+                    <Button variant="ghost" asChild><a href="/notices" aria-label={`站内通知，${site?.unread ?? 0} 条未读`}><Bell />{site?.unread || null}</a></Button>
+                    <span className="mx-2 hidden truncate sm:inline">{account.username}</span><Button variant="ghost" aria-label="退出" disabled={exiting} onClick={exit}><LogOut /><span className="hidden sm:inline">退出</span></Button>
+                </>}
             </div>
         </header>
         <SiteNotice status={site} />
@@ -137,6 +143,7 @@ function Wayvia() {
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : Channels ? <Channels />
+            : location.pathname === "/notices" ? <NoticesPage />
             : location.pathname === "/history" ? <MediaHistory />
             : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
@@ -146,6 +153,7 @@ function Wayvia() {
                 </nav>
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
+                    : section === "channels" ? <ManagedChannelsPage />
                     : section === "site" ? <SitePage />
                     : section === "operations" ? <OperationsPage />
                     : section === "plugins" ? <PluginsPage />

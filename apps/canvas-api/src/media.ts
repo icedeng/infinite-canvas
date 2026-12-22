@@ -82,7 +82,7 @@ media.post("/", async (req, res) => {
         const accepting = await client.query("SELECT 1 FROM canvas.queue_control WHERE accepting FOR SHARE");
         if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收新媒体任务");
         await checkGeneration(client,user.id,kind);
-        const { version } = await connection(user.id, groupId, revision, input, client);
+        const { version,channelId,host } = await connection(user.id, groupId, revision, input, client);
         const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
             WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (
                 SELECT 1 FROM jsonb_array_elements(p.document->'nodes') n,
@@ -94,8 +94,8 @@ media.post("/", async (req, res) => {
         const { rows: [store] } = await client.query("SELECT id FROM canvas.storage_profiles WHERE status='active' FOR SHARE");
         if (!store) throw new ApiError(409, "管理员尚未启用对象存储");
         const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks
-            (user_id,project_id,kind,model,script_id,status,request_id) VALUES ($1,$2,$3,$4,$5,'queued',$6) RETURNING id`,
-        [user.id,projectId,kind,model,scriptId,res.locals.requestId]);
+            (user_id,project_id,kind,model,script_id,status,request_id,channel_id,provider_host) VALUES ($1,$2,$3,$4,$5,'queued',$6,$7,$8) RETURNING id`,
+        [user.id,projectId,kind,model,scriptId,res.locals.requestId,channelId,host]);
         await client.query(`INSERT INTO canvas.media_jobs (task_id,user_id,client_id,input,key_version,profile_id)
             VALUES ($1,$2,$3,$4,$5,$6)`, [task.id,user.id,taskId,input,version,store.id]);
         if (kind !== "audio" && input.images.length) {
@@ -147,6 +147,10 @@ async function control(req: Request, res: Response, management: boolean) {
             problem = status === "unknown" ? "已停止本地处理，上游取消未确认，可能仍会计费。请先到原渠道核实。" : "已取消排队";
         } else if (operation === "resume" && job.suspended && (job.sources || job.remote_id || (!management && job.status === "queued"))) {
             status = job.sources ? "archiving" : job.remote_id ? "waiting" : "queued";
+            if (status === "queued") {
+                const auth = await connection(job.user_id,job.input.groupId,job.input.revision,job.input,client);
+                if (job.key_version !== auth.version) throw new ApiError(409,"原渠道凭据已变化，无法继续排队");
+            }
         } else throw new ApiError(409, "当前任务状态不支持此操作");
         await client.query(`UPDATE canvas.media_jobs SET suspended=false,lease=NULL,lease_until=NULL,next_run=now(),updated_at=now() WHERE task_id=$1`, [job.task_id]);
         await client.query(`UPDATE canvas.generation_tasks SET status=$2,problem=$3,ended_at=CASE WHEN $4 THEN now() END WHERE id=$1`,

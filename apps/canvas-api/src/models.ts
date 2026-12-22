@@ -114,10 +114,10 @@ models.post(["/execute", "/chat"], async (req, res) => {
         const kind = agent ? "chat" : "text";
         await checkGeneration(client,owner.id,kind);
         const channel = await connection(owner.id,input.groupId,input.revision,input,client);
-        const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks (user_id,project_id,kind,model,script_id,status,request_id)
-            SELECT user_id,project_id,$3,$4,$5,'running',$6 FROM canvas.projects
+        const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks (user_id,project_id,kind,model,script_id,status,request_id,channel_id,provider_host)
+            SELECT user_id,project_id,$3,$4,$5,'running',$6,$7,$8 FROM canvas.projects
             WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL RETURNING id`,
-        [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId]);
+        [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId,channel.channelId,channel.host]);
         if (!task) throw new ApiError(404, "画布不存在");
         return { task, ...channel };
     });

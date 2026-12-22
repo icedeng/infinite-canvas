@@ -2,13 +2,13 @@ import { Router, type Response } from "express";
 import { json } from "node:stream/consumers";
 import { z } from "zod";
 import { channelsSchema, type ModelChannel } from "@infinite-canvas/shared/channels";
-import { channelDefaults, cloudScripts, type CloudChannels } from "@infinite-canvas/shared/wayvia";
+import { accountName, channelDefaults, cloudScripts, type CloudChannels, type ManagedChannel } from "@infinite-canvas/shared/wayvia";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
 import { config } from "./config.js";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { seal, unseal } from "./vault.js";
-import { checkSite } from "./site.js";
+import { checkSite, notifyMember } from "./site.js";
 import { checkPolicy, modelBase, operationSignal, readPolicy, upstream } from "./upstream.js";
 
 export const channels = Router();
@@ -74,9 +74,12 @@ channels.post("/", async (req, res) => {
 });
 
 export async function connection(user: string, groupId: string, revision: number, call?: { model: string; scriptId: string; kind?: string }, client: Pick<typeof db, "query"> = db, followVersion?: string) {
-    const { rows: [row] } = await client.query(`SELECT s.channels, s.revision, k.credential, k.channel_id, k.base_url, k.version FROM canvas.channel_settings s
+    const { rows: [row] } = await client.query(`SELECT s.channels, s.revision, k.credential, k.channel_id, k.base_url, k.version,
+        (SELECT paused FROM canvas.channel_events WHERE user_id=s.user_id AND channel_id=k.channel_id ORDER BY version DESC LIMIT 1) AS paused
+        FROM canvas.channel_settings s
         JOIN canvas.channel_keys k ON k.user_id=s.user_id WHERE s.user_id=$1 AND k.group_id=$2`, [user, groupId]);
     if (!row) throw new ApiError(404, "分组不存在或尚未配置密钥");
+    if (row.paused && !followVersion) throw new ApiError(403, "管理员已暂停此渠道，请查看站内通知");
     if (followVersion ? row.version !== followVersion : row.revision !== revision) throw new ApiError(409, "渠道配置已变化，请重新加载后再调用");
     const channel = (row.channels as ModelChannel[]).find(item => item.id === row.channel_id);
     const group = channel?.groups.find(item => item.id === groupId);
@@ -85,7 +88,8 @@ export async function connection(user: string, groupId: string, revision: number
         throw new ApiError(403, "未配置所选模型或调用方式");
     }
     checkPolicy(await readPolicy(client), channel.baseUrl, followVersion ? undefined : call?.model, followVersion ? undefined : call?.scriptId);
-    return { base: channel.baseUrl, version: row.version, key: unseal(context(user, channel.id, group.id, channel.baseUrl), row.credential) };
+    return { channelId:channel.id, host:new URL(channel.baseUrl).hostname, base: channel.baseUrl, version: row.version,
+        key: unseal(context(user, channel.id, group.id, channel.baseUrl), row.credential) };
 }
 
 export function disconnected(res: Response) {
@@ -117,6 +121,77 @@ channels.post("/models", async (req, res) => {
 policies.get("/", async (req, res) => {
     await admin(req);
     res.json(await readPolicy());
+});
+
+policies.get("/channels", async (req,res) => {
+    await admin(req);
+    const username = accountName.parse(req.query.username);
+    const { rows } = await db.query(`SELECT s.revision,c.value AS channel,e.paused,e.version,e.reason,
+        latest.created_at AS "lastAt",latest.status AS "lastStatus",failure.status AS "lastFailure",failure.created_at AS "failureAt",counts.*
+        FROM canvas.users u JOIN canvas.channel_settings s ON u.id=s.user_id
+        CROSS JOIN LATERAL jsonb_array_elements(s.channels) c
+        LEFT JOIN LATERAL (SELECT paused,version,reason FROM canvas.channel_events
+            WHERE user_id=u.id AND channel_id=c.value->>'id' ORDER BY version DESC LIMIT 1) e ON true
+        LEFT JOIN LATERAL (SELECT created_at,status FROM canvas.generation_tasks
+            WHERE user_id=u.id AND channel_id=c.value->>'id' ORDER BY created_at DESC,id DESC LIMIT 1) latest ON true
+        LEFT JOIN LATERAL (SELECT created_at,status FROM canvas.generation_tasks
+            WHERE user_id=u.id AND channel_id=c.value->>'id' AND status IN ('failed','interrupted','unknown','partial','archive_failed')
+            ORDER BY created_at DESC,id DESC LIMIT 1) failure ON true
+        CROSS JOIN LATERAL (SELECT
+            count(*) FILTER (WHERE t.status='queued' AND NOT j.suspended)::int AS queued,
+            count(*) FILTER (WHERE t.status='queued' AND j.suspended)::int AS suspended,
+            count(*) FILTER (WHERE t.status<>'queued')::int AS running
+            FROM canvas.generation_tasks t LEFT JOIN canvas.media_jobs j ON t.id=j.task_id
+            WHERE t.user_id=u.id AND t.channel_id=c.value->>'id' AND t.status IN ('queued','running','waiting','archiving')) counts
+        WHERE lower(u.username)=lower($1)`,[username]);
+    res.json(rows.map(({ channel,revision,version,paused,reason,lastAt,lastStatus,lastFailure,failureAt,queued,suspended,running }): ManagedChannel => {
+        const { id,name,baseUrl,groups } = channel as ModelChannel;
+        const models = groups.flatMap(group => group.models);
+        return {
+            id,name,host:baseUrl ? new URL(baseUrl).hostname : "",revision,version:version ?? 0,paused:paused ?? false,reason,
+            groups:groups.length,configured:groups.filter(group => group.hasApiKey).length,models:models.length,
+            protocols:cloudScripts.filter(script => models.some(model => model.scriptId===script)),
+            lastAt,lastStatus,lastFailure,failureAt,queued,suspended,running,
+        };
+    }));
+});
+
+policies.post("/channels", async (req,res) => {
+    const { username,id,revision,version,paused,reason,password } = z.object({
+        username:accountName,id:identifier,revision:z.number().int().positive(),version:z.number().int().nonnegative(),
+        paused:z.boolean(),reason:z.string().trim().min(1),password:z.string().min(1),
+    }).strict().parse(req.body);
+    await recheck(req,password);
+    const userId = await transaction(async client => {
+        const actor = await admin(req,client);
+        // 与新任务受理、执行器下发和用户恢复排队共用账号锁。
+        const { rows:[owner] } = await client.query("SELECT id FROM canvas.users WHERE lower(username)=lower($1) FOR UPDATE",[username]);
+        if (!owner) throw new ApiError(404,"账号不存在");
+        const { rows:[channel] } = await client.query(`SELECT c.value->>'name' AS name FROM canvas.channel_settings s
+            CROSS JOIN LATERAL jsonb_array_elements(s.channels) c
+            WHERE s.user_id=$1 AND s.revision=$2 AND c.value->>'id'=$3`,[owner.id,revision,id]);
+        const { rows:[previous] } = await client.query(`SELECT version,paused FROM canvas.channel_events
+            WHERE user_id=$1 AND channel_id=$2 ORDER BY version DESC LIMIT 1`,[owner.id,id]);
+        if (!channel || version!==(previous?.version ?? 0) || paused===(previous?.paused ?? false)) {
+            throw new ApiError(409,"渠道或管控状态已变化，请刷新后确认");
+        }
+        await client.query(`INSERT INTO canvas.channel_events(user_id,channel_id,version,paused,actor_id,reason)
+            VALUES ($1,$2,$3,$4,$5,$6)`,[owner.id,id,version+1,paused,actor.id,reason]);
+        if (paused) {
+            const jobs = await client.query(`UPDATE canvas.media_jobs j SET suspended=true,lease=NULL,lease_until=NULL,updated_at=now()
+                FROM canvas.generation_tasks t WHERE j.task_id=t.id AND t.user_id=$1 AND t.channel_id=$2
+                AND t.status='queued' AND NOT j.suspended RETURNING j.task_id`,[owner.id,id]);
+            await client.query(`UPDATE canvas.generation_tasks SET problem='渠道已暂停。恢复后请自行确认是否继续排队。'
+                WHERE id=ANY($1::uuid[])`,[jobs.rows.map(row => row.task_id)]);
+        }
+        const message = `渠道「${channel.name}」已${paused ? "暂停" : "恢复"}。${reason}。已暂停的任务须在媒体生成记录中手动恢复。`;
+        await client.query("INSERT INTO canvas.notices(user_id,topic,message) VALUES ($1,'channel',$2)",[owner.id,message]);
+        await client.query(`INSERT INTO canvas.audit_logs(actor_id,action,subject_id,resource_key,request_id) VALUES ($1,$2,$3,$4,$5)`,
+            [actor.id,paused ? "channel.pause" : "channel.resume",owner.id,`channel/${id}/${version+1}`,res.locals.requestId]);
+        return owner.id;
+    });
+    notifyMember(userId);
+    res.sendStatus(204);
 });
 
 policies.post("/", async (req, res) => {

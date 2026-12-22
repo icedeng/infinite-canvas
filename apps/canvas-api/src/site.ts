@@ -6,7 +6,29 @@ import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 
 export const site = Router();
-const listeners = new Set<Response>();
+site.get("/me/notices",async (req,res) => {
+    const user = await account(req);
+    const { before,count } = z.object({ before:z.string().uuid().optional(),count:z.coerce.number().int().positive() }).strict().parse(req.query);
+    const { rows } = await db.query(`SELECT id,topic,message,media,created_at AS "createdAt",read_at IS NOT NULL AS read
+        FROM canvas.notices WHERE user_id=$1 AND ($2::uuid IS NULL OR (created_at,id) <
+        (SELECT created_at,id FROM canvas.notices WHERE user_id=$1 AND id=$2))
+        ORDER BY created_at DESC,id DESC LIMIT $3`,[user.id,before,count+1]);
+    res.json({ items:rows.slice(0,count),next:rows.length>count ? rows[count-1].id : null });
+});
+site.post("/me/notices/:id/read",async (req,res) => {
+    const user = await account(req);
+    const result = await db.query("UPDATE canvas.notices SET read_at=coalesce(read_at,now()) WHERE user_id=$1 AND id=$2",
+        [user.id,z.string().uuid().parse(req.params.id)]);
+    if (!result.rowCount) throw new ApiError(404,"通知不存在");
+    notifyMember(user.id);
+    res.sendStatus(204);
+});
+const listeners = new Map<Response,string>();
+export function notifyMember(user:string) {
+    for (const [res,owner] of listeners) {
+        if (user===owner) res.write("event: notices\ndata: refresh\n\n");
+    }
+}
 async function read(client?: PoolClient, update = false) {
     if (client) await client.query(`SELECT version FROM canvas.site_current FOR ${update ? "UPDATE" : "SHARE"}`);
     const { rows: [row] } = await (client ?? db).query<{version:number;settings:SiteSettings}>("SELECT version,settings FROM canvas.site");
@@ -32,25 +54,27 @@ site.get("/site",async (req,res) => {
     const start = starts ? Date.parse(starts) : null;
     const end = ends ? Date.parse(ends) : null;
     const active = (start === null || now >= start) && (end === null || now < end);
-    const visible = active && (audience === "all" || !!await account(req).catch(error => {
+    const user = await account(req).catch(error => {
         if (!(error instanceof ApiError && error.status === 401)) throw error;
-    }));
-    const status: SiteStatus = { ...publicFields, announcement: visible ? settings.announcement : "" };
+    });
+    const visible = active && (audience === "all" || !!user);
+    const unread = user && (await db.query("SELECT count(*)::int AS count FROM canvas.notices WHERE user_id=$1 AND read_at IS NULL",[user.id])).rows[0].count;
+    const status: SiteStatus = { ...publicFields, unread, announcement: visible ? settings.announcement : "" };
     res.json(status);
 });
 
 // 仅发送失效通知。每个页面重新获取当前会话可见的公告，不在长连接上推送私有数据。
 site.get("/site/events", async (req,res) => {
-    await account(req);
+    const user = await account(req);
     res.set({ "Content-Type":"text/event-stream", "X-Accel-Buffering":"no" });
     res.write("data: refresh\n\n");
-    listeners.add(res);
+    listeners.set(res,user.id);
     res.on("close",() => listeners.delete(res));
 });
 
 let timer: NodeJS.Timeout | undefined;
 export function notifySite() {
-    for (const res of listeners) res.write("data: refresh\n\n");
+    for (const res of listeners.keys()) res.write("data: refresh\n\n");
 }
 function publish(settings: SiteSettings) {
     clearTimeout(timer);
@@ -64,7 +88,7 @@ export async function startSite() {
     publish((await read()).settings);
     return () => {
         clearTimeout(timer);
-        for (const res of listeners) res.end();
+        for (const res of listeners.keys()) res.end();
     };
 }
 

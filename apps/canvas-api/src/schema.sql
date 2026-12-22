@@ -137,6 +137,26 @@ CREATE TABLE IF NOT EXISTS canvas.channel_keys (
     version uuid NOT NULL DEFAULT gen_random_uuid(),
     PRIMARY KEY (user_id, group_id)
 );
+CREATE TABLE IF NOT EXISTS canvas.channel_events (
+    user_id uuid NOT NULL REFERENCES canvas.channel_settings,
+    channel_id text NOT NULL,
+    version integer NOT NULL,
+    paused boolean NOT NULL,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id,channel_id,version)
+);
+CREATE TABLE IF NOT EXISTS canvas.notices (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    topic text NOT NULL CHECK (topic IN ('review','channel')),
+    message text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    read_at timestamptz
+);
+ALTER TABLE canvas.notices ADD COLUMN IF NOT EXISTS media boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS owner_notices ON canvas.notices(user_id,created_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS canvas.model_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,
@@ -164,6 +184,9 @@ CREATE TABLE IF NOT EXISTS canvas.generation_tasks (
 );
 CREATE INDEX IF NOT EXISTS recent_tasks ON canvas.generation_tasks(created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS owner_tasks ON canvas.generation_tasks(user_id,created_at DESC,id DESC);
+ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS channel_id text;
+ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS provider_host text;
+CREATE INDEX IF NOT EXISTS channel_activity ON canvas.generation_tasks(user_id,channel_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS canvas.task_outputs (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL,
@@ -297,7 +320,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-operations-1'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-channels-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,

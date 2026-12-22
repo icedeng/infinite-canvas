@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { reviewStates } from "@infinite-canvas/shared/wayvia";
+import { notifyMember } from "./site.js";
 import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 
@@ -84,10 +86,11 @@ tasks.post("/:id/outputs/:outputId/review",async (req,res) => {
         state:z.enum(["pending","verified","restricted"]),version:z.number().int().nonnegative(),
     }).strict().parse(req.body);
     await recheck(req,password);
-    await transaction(async client => {
+    const owner = await transaction(async client => {
         const actor = await admin(req,client);
-        const { rows:[output] } = await client.query(`SELECT user_id,asset_id FROM canvas.task_outputs
-            WHERE task_id=$1 AND id=$2 FOR UPDATE`,[id,outputId]);
+        const { rows:[output] } = await client.query(`SELECT o.user_id,o.asset_id,o.ordinal,t.model,t.created_at
+            FROM canvas.task_outputs o JOIN canvas.generation_tasks t ON o.task_id=t.id
+            WHERE o.task_id=$1 AND o.id=$2 FOR UPDATE OF o`,[id,outputId]);
         if (!output) throw new ApiError(404,"任务或输出不存在");
         if (!output.asset_id && state==="restricted") throw new ApiError(409,"已写入作品的文本无法单独限制展示");
         const { rows:[prior] } = await client.query(`SELECT version,state FROM canvas.output_reviews
@@ -96,8 +99,14 @@ tasks.post("/:id/outputs/:outputId/review",async (req,res) => {
         if (prior?.state==="restricted" && state==="pending") throw new ApiError(409,"解除展示限制前请先核实结果");
         await client.query(`INSERT INTO canvas.output_reviews(output_id,version,state,actor_id,reason)
             VALUES ($1,$2,$3,$4,$5)`,[outputId,version+1,state,actor.id,reason]);
+        if (state!==prior?.state) {
+            const message = `${output.model}（${output.created_at.toISOString()}）的结果 ${output.ordinal+1} 已更新为「${reviewStates[state]}」${prior?.state==="restricted" ? "，已解除访问限制" : ""}。`;
+            await client.query("INSERT INTO canvas.notices(user_id,topic,message,media) VALUES ($1,'review',$2,$3)",[output.user_id,message,!!output.asset_id]);
+        }
         await client.query(`INSERT INTO canvas.audit_logs(actor_id,action,subject_id,resource_id,output_id,request_id)
             VALUES ($1,$2,$3,$4,$5,$6)`,[actor.id,`review.${state}`,output.user_id,id,outputId,res.locals.requestId]);
+        return output.user_id;
     });
+    notifyMember(owner);
     res.sendStatus(204);
 });
