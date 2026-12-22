@@ -223,6 +223,13 @@ DO $$ BEGIN
 END $$;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS sha256 text;
 ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS original_mime text;
+ALTER TABLE canvas.assets ADD COLUMN IF NOT EXISTS reserved_until timestamptz;
+CREATE TABLE IF NOT EXISTS canvas.quota_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    version integer NOT NULL DEFAULT 1,
+    rules jsonb NOT NULL DEFAULT '{}'
+);
+INSERT INTO canvas.quota_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS canvas.works (
     user_id uuid NOT NULL REFERENCES canvas.users,
     work_id text NOT NULL,

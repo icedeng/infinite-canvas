@@ -25,6 +25,25 @@ export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u
 export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote"]);
 export type UserAction = z.infer<typeof userAction>;
 export type WayviaAccount = { id: string; username: string; admin: boolean };
+export const generationKinds = ["text", "chat", "image", "video", "audio"] as const;
+export type GenerationKind = typeof generationKinds[number];
+export const uploadKinds = ["image", "video", "audio", "attachment"] as const;
+const limit = z.number().int().positive().safe().optional();
+export const quotaRules = z.object({
+    storage: limit, file: limit, concurrent: limit, queued: limit,
+    uploads: z.array(z.enum(uploadKinds)).nonempty().optional(),
+    period: z.enum(["day", "month"]).optional(),
+    text: limit, chat: limit, image: limit, video: limit, audio: limit,
+}).strict().refine(rules => rules.period || !generationKinds.some(kind => rules[kind] !== undefined), "设置生成额度时请选择统计周期");
+export type QuotaRules = z.infer<typeof quotaRules>;
+export type QuotaPolicy = { version: number; rules: QuotaRules };
+export type QuotaUsage = QuotaPolicy & {
+    username: string;
+    fileLimit: number | null;
+    since: string | null;
+    used: Record<GenerationKind | "storage" | "concurrent" | "queued", number>;
+    reserved: Record<GenerationKind | "storage", number>;
+};
 export type ManagedUser = WayviaAccount & {
     status: "pending" | "active" | "disabled";
     lastLogin: string | null;

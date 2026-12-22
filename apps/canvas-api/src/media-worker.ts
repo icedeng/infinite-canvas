@@ -10,6 +10,7 @@ import { ApiError } from "./session.js";
 import { profile, storage, uploadLimit } from "./storage.js";
 import { upstream } from "./upstream.js";
 import { seal, unseal } from "./vault.js";
+import { canDispatch } from "./quotas.js";
 
 type Job = {
     task_id: string; user_id: string; input: MediaInput; status: string; key_version: string;
@@ -21,7 +22,10 @@ async function claim(): Promise<Job | undefined> {
     const { rows: [job] } = await db.query<Job>(`WITH candidate AS (
         SELECT j.task_id,t.status FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id
         WHERE NOT j.suspended AND (j.lease_until IS NULL OR j.lease_until<=now()) AND j.next_run<=now()
-        AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND NOT (SELECT paused FROM canvas.queue_control)))
+        AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND NOT (SELECT paused FROM canvas.queue_control)
+            AND NOT EXISTS (SELECT 1 FROM canvas.quota_policy q WHERE q.rules ? 'concurrent'
+                AND (q.rules->>'concurrent')::bigint <= (SELECT count(*) FROM canvas.generation_tasks active
+                    WHERE active.user_id=j.user_id AND active.status IN ('running','waiting')))))
         ORDER BY j.next_run FOR UPDATE OF j SKIP LOCKED LIMIT 1
     ) UPDATE canvas.media_jobs j SET lease=gen_random_uuid(),lease_until=now()+$1*interval '1 second'
         FROM candidate c WHERE j.task_id=c.task_id RETURNING j.*,c.status`, [timing.CANVAS_LEASE_SECONDS]);
@@ -31,6 +35,8 @@ async function claim(): Promise<Job | undefined> {
 // 只有当前持租者可以写入进度。取消、超时和接管都会使迟到的响应失效。
 async function locked(job: Job, run: (client: PoolClient) => Promise<void>) {
     await transaction(async client => {
+        // 与账号禁用、任务受理保持一致，先锁账号再锁任务。
+        await client.query("SELECT id FROM canvas.users WHERE id=$1 FOR UPDATE", [job.user_id]);
         const owner = await client.query("SELECT 1 FROM canvas.media_jobs WHERE task_id=$1 AND lease=$2 AND lease_until>now() FOR UPDATE", [job.task_id,job.lease]);
         if (!owner.rowCount) throw new Error("lease lost");
         await run(client);
@@ -177,6 +183,10 @@ async function execute(job: Job, signal: AbortSignal) {
             if (p.status !== "active") throw new ApiError(409,"写入目标已切换，请检查原存储配置");
             storage(p).close();
             await locked(job, async client => {
+                if (!await canDispatch(client,job.user_id)) {
+                    await client.query("UPDATE canvas.media_jobs SET lease=NULL,lease_until=NULL WHERE task_id=$1", [job.task_id]);
+                    return;
+                }
                 const allowed = await client.query(`SELECT 1 FROM canvas.users u,canvas.channel_keys k,canvas.storage_profiles p,canvas.queue_control q,
                     canvas.channel_settings s,canvas.model_policy policy
                     WHERE u.id=$1 AND u.status='active' AND k.user_id=u.id AND k.group_id=$2 AND k.version=$3
@@ -186,8 +196,9 @@ async function execute(job: Job, signal: AbortSignal) {
                 [job.user_id,input.groupId,job.key_version,p.id,input.revision,input.model,input.scriptId,new URL(base).hostname]);
                 if (!allowed.rowCount) throw new ApiError(409,"账号、队列、渠道或访问策略已变更");
                 await client.query("UPDATE canvas.generation_tasks SET status='running' WHERE id=$1", [job.task_id]);
+                job.status = "running";
             });
-            job.status = "running";
+            if (job.status !== "running") return;
             const response = await upstream(endpoint(request.path),key,signal,request.body);
             if (input.kind === "audio") {
                 sources.push("");

@@ -41,12 +41,13 @@ inventory.get("/workspaces",async (req,res) => {
 inventory.get("/assets",async (req,res) => {
     await admin(req);
     const input = filters.extend({
-        state: z.enum(["pending","ready","unlinked"]).optional(),
+        state: z.enum(["pending","released","ready","unlinked"]).optional(),
         collection: z.enum(["images","media","previews","plugin-files"]).optional(),
     }).strict().parse(req.query);
     const { rows } = await db.query(`WITH files AS (
         SELECT a.id,a.created_at AS "updatedAt",a.mime,a.collection,a.bytes,u.username,p.name AS profile,
-            CASE WHEN a.object_key IS NULL THEN 'pending' WHEN refs.links IS NULL THEN 'unlinked' ELSE 'ready' END AS state,
+            CASE WHEN a.object_key IS NULL AND a.reserved_until>now() THEN 'pending'
+                WHEN a.object_key IS NULL THEN 'released' WHEN refs.links IS NULL THEN 'unlinked' ELSE 'ready' END AS state,
             coalesce(refs.links,'[]') AS links
         FROM canvas.assets a JOIN canvas.users u ON a.user_id=u.id JOIN canvas.storage_profiles p ON a.profile_id=p.id
         CROSS JOIN LATERAL (

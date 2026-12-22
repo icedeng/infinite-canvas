@@ -92,6 +92,7 @@ export function ProjectsPage({ userId }: { userId: string }) {
         </div>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">在画布设置中配置个人渠道。保存后可在其他设备继续编辑，管理员可以查看生成任务和输出。</p>
         <a href="/history" className="mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">查看媒体生成记录<ArrowRight className="size-4" /></a>
+        <a href="/usage" className="ml-5 mt-3 inline-flex items-center gap-2 text-sm underline underline-offset-4">我的用量<ArrowRight className="size-4" /></a>
         {notice && <p className="mt-4 text-sm text-muted-foreground" role="status">{notice}</p>}
         {!action && error && <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-destructive">{error}<Button variant="outline" onClick={() => void load()}>重新加载</Button></div>}
         <ul className="mt-7 divide-y border-t">

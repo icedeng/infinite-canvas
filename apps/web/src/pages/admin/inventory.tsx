@@ -7,7 +7,7 @@ import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const kinds = { canvas: "画布", work: "独立作品", chat: "聊天会话", library: "素材库" };
 const collections = { images: "图片", media: "媒体", previews: "预览", "plugin-files": "插件附件" };
-const states = { ready: "有直接引用", unlinked: "无直接引用", pending: "待确认" };
+const states = { ready: "有直接引用", unlinked: "无直接引用", pending: "待确认", released: "已取消或过期" };
 const checks = { ready: "大小与类型匹配", missing: "未找到原件", mismatch: "原件信息不符" };
 const references = { ...kinds, input: "任务输入",output: "任务输出" };
 type Row = { username: string; id: string; updatedAt: string; bytes: string } & ({
@@ -114,7 +114,7 @@ export function InventoryPage() {
                 {"kind" in row ? <>
                     <Button variant="outline" asChild><a href={`?tab=assets&username=${encodeURIComponent(row.username)}&id=${encodeURIComponent(row.id)}`}>引用文件</a></Button>
                     {bin && <Button disabled={pending} onClick={() => { setError(""); setRestore(row); }}>恢复</Button>}
-                </> : row.state !== "pending" && <Button variant="outline" disabled={pending} onClick={() => void check(row.id)}>核对原件</Button>}
+                </> : (row.state === "ready" || row.state === "unlinked") && <Button variant="outline" disabled={pending} onClick={() => void check(row.id)}>核对原件</Button>}
             </div>
         </li>)}</ul>
         {error && !restore && <p role="alert" className="mt-4 text-destructive">{error}</p>}

@@ -12,13 +12,14 @@ import { AuditPage, OverviewPage } from "@/pages/admin/overview";
 import { PolicyPage } from "@/pages/admin/policy";
 import { TasksPage } from "@/pages/admin/tasks";
 import { InventoryPage } from "@/pages/admin/inventory";
+import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { ProjectsPage } from "@/pages/projects";
 import { MediaHistory } from "@/pages/projects/history";
 import type { CloudEditor } from "@/pages/projects/editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
-const sections = { overview: "概览与用量", users: "用户与邀请", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", audit: "操作审计" };
+const sections = { overview: "概览与用量", users: "用户与邀请", quotas: "平台配额", tasks: "任务与结果", policy: "模型访问", inventory: "作品与资产", storage: "对象存储", audit: "操作审计" };
 const section = location.pathname.split("/")[2] || "overview";
 const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
@@ -88,6 +89,7 @@ function Wayvia() {
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : location.pathname === "/history" ? <MediaHistory />
+            : location.pathname === "/usage" ? <UsagePage />
             : !adminPage ? <ProjectsPage userId={account.id} />
             : account.admin ? <>
                 <nav aria-label="系统管理" className="flex shrink-0 gap-2 overflow-x-auto border-b px-5 sm:px-10">
@@ -95,6 +97,7 @@ function Wayvia() {
                 </nav>
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
+                    : section === "quotas" ? <QuotasPage /> : section === "usage" ? <UsagePage username={new URLSearchParams(location.search).get("username") ?? account.username} />
                     : section === "inventory" ? <InventoryPage /> : section === "audit" ? <AuditPage /> : <OverviewPage />}
             </>
             : <main className="m-auto max-w-md px-6"><h1 className="text-xl font-semibold">需要管理员权限</h1>

@@ -13,7 +13,7 @@ overview.get("/overview", async (req, res) => {
         SELECT user_id,
             count(*) FILTER (WHERE object_key IS NOT NULL AND collection IS DISTINCT FROM 'previews') AS originals,
             count(*) FILTER (WHERE object_key IS NOT NULL AND collection = 'previews') AS previews,
-            count(*) FILTER (WHERE object_key IS NULL) AS pending,
+            count(*) FILTER (WHERE object_key IS NULL AND reserved_until>now()) AS pending,
             sum(bytes) FILTER (WHERE object_key IS NOT NULL) AS bytes
         FROM canvas.assets GROUP BY user_id
     )

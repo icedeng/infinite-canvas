@@ -17,6 +17,7 @@ const settings = z.object({
     CANVAS_READ_SECONDS: positive,
     CANVAS_MAX_UPLOAD_BYTES: positive,
 }).parse(process.env);
+export const uploadSeconds = settings.CANVAS_UPLOAD_SECONDS;
 const origins = settings.CANVAS_S3_ORIGINS.split(",").map(value => value.trim());
 const required = z.string().trim().min(1);
 const credentials = z.object({ accessKeyId: required, secretAccessKey: required });

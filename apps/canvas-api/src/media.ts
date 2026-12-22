@@ -4,6 +4,7 @@ import type { ModelTask } from "@infinite-canvas/shared/model-http";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { connection } from "./channels.js";
 import { db, transaction } from "./db.js";
+import { checkGeneration } from "./quotas.js";
 
 const positive = z.coerce.number().int().positive();
 export const timing = z.object({
@@ -77,6 +78,7 @@ media.post("/", async (req, res) => {
         }
         const accepting = await client.query("SELECT 1 FROM canvas.queue_control WHERE accepting FOR SHARE");
         if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收新媒体任务");
+        await checkGeneration(client,user.id,kind);
         const { version } = await connection(user.id, groupId, revision, input, client);
         const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
             WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (

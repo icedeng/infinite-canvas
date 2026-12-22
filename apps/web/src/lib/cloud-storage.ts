@@ -30,10 +30,15 @@ function files(collection: "images" | "media" | "previews" | "plugin-files",owne
             const upload = await canvasApi<{ id: string; url: string }>("/assets/uploads", {
                 binding: binding(key), mime, bytes: value.size, originalMime: owner !== undefined ? value.type : undefined,
             });
-            const response = await fetch(upload.url, { ...direct, method: "PUT", headers: { "Content-Type": mime }, body: value });
-            if (!response.ok) throw new StorageError("STORAGE_UNAVAILABLE");
-            await canvasApi(`/assets/${upload.id}/complete`, {});
-            return value;
+            try {
+                const response = await fetch(upload.url, { ...direct, method: "PUT", headers: { "Content-Type": mime }, body: value });
+                if (!response.ok) throw new StorageError("STORAGE_UNAVAILABLE");
+                await canvasApi(`/assets/${upload.id}/complete`, {});
+                return value;
+            } catch (error) {
+                await canvasApi(`/assets/${upload.id}/cancel`, {}).catch(() => undefined);
+                throw error;
+            }
         },
     };
 }

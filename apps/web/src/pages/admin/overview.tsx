@@ -63,13 +63,13 @@ export function OverviewPage() {
                 </Button>)}
             </div>
             <h2 className="text-lg font-semibold">账号用量</h2>
-            <p className="mb-4 mt-1 text-sm text-muted-foreground">按已归档文件统计，重复引用只计一次。待确认包含尚未完成和已中断的上传申请。</p>
+            <p className="mb-4 mt-1 text-sm text-muted-foreground">按已归档文件统计，重复引用只计一次。待确认仅统计有效预占。选择账号查看配额明细。</p>
             <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap text-right text-sm tabular-nums" aria-label="账号用量">
                     <thead className="border-y bg-muted/40 text-muted-foreground"><tr>{["账号", "画布", "原件", "预览", "待确认", "归档字节"].map(label =>
                         <th key={label} className="px-3 py-3 font-medium first:text-left">{label}</th>)}</tr></thead>
                     <tbody>{data.usage.map(item => <tr className="border-b hover:bg-muted/30" key={item.username}>
-                        <td className="max-w-48 truncate px-3 py-4 text-left"><a href={`/admin/audit?username=${encodeURIComponent(item.username)}`} className="hover:underline" title={`查看 ${item.username} 的审计记录`}>{item.username}</a></td>
+                        <td className="max-w-48 truncate px-3 py-4 text-left"><a href={`/admin/usage?username=${encodeURIComponent(item.username)}`} className="underline underline-offset-4" title={`查看 ${item.username} 的用量`}>{item.username}</a></td>
                         {[item.projects, item.originals, item.previews, item.pending, Number(item.bytes)].map((value, index) => <td className="px-3" key={index}>{value.toLocaleString()}</td>)}
                     </tr>)}</tbody>
                 </table>

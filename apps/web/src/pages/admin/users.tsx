@@ -139,7 +139,7 @@ function UserDialog({ selected, own, close, changed }: { selected: ManagedUser |
             </> : user && !action ? <>
                 <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
                 <nav className="flex flex-wrap gap-4 text-sm underline underline-offset-4">
-                    {Object.entries({ tasks: "任务与结果",inventory: "作品索引",audit: "审计记录" }).map(([path,label]) =>
+                    {Object.entries({ usage: "用量与配额",tasks: "任务与结果",inventory: "作品索引",audit: "审计记录" }).map(([path,label]) =>
                         <a key={path} href={`/admin/${path}?username=${encodeURIComponent(user.username)}`}>{label}</a>)}
                 </nav>
                 {sessions.length > 0 && <ul className="divide-y border-y">{sessions.map(item => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">

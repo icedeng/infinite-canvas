@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { db } from "./db.js";
+import { db, transaction } from "./db.js";
 import { account, ApiError } from "./session.js";
-import { profile, storage, uploadLimit } from "./storage.js";
+import { profile, storage, uploadLimit, uploadSeconds } from "./storage.js";
+import { checkUpload } from "./quotas.js";
 
 export const assets = Router();
 const uuid = z.string().uuid();
@@ -16,30 +17,52 @@ const upload = z.object({
     binding: binding.optional(),
 }).strict();
 
-assets.post("/uploads", async (req, res) => {
+async function cancel(user: string, id: string) {
+    await db.query("UPDATE canvas.assets SET reserved_until=NULL WHERE id=$1 AND user_id=$2 AND object_key IS NULL", [id,user]);
+}
+
+assets.post("/:id/cancel", async (req,res) => {
     const user = await account(req);
+    await cancel(user.id, uuid.parse(req.params.id));
+    res.sendStatus(204);
+});
+
+assets.post("/uploads", async (req, res) => {
     const { mime, bytes, binding,originalMime } = upload.parse(req.body);
     const plugin = binding?.collection === "plugin-files";
     if (plugin !== (mime === "application/octet-stream") || plugin !== (originalMime !== undefined)) throw new ApiError(400, "附件格式不匹配");
     if (binding && !plugin && binding.collection !== "media" && !mime.startsWith("image/")) throw new ApiError(400, "图片和预览只能上传图片文件");
     if (bytes > uploadLimit) throw new ApiError(413, "文件超过允许的大小");
     const id = randomUUID();
-    const { rows: [asset] } = await db.query(`INSERT INTO canvas.assets (id, user_id, profile_id, mime, bytes, collection, storage_key,original_mime)
-        SELECT $1, $2, id, $3, $4, $5, $6,$7 FROM canvas.storage_profiles WHERE status = 'active' RETURNING profile_id`,
-    [id, user.id, mime, bytes, binding?.collection, binding?.key,originalMime]);
-    if (!asset) throw new ApiError(409, "管理员尚未启用对象存储");
-    const p = await profile(asset.profile_id);
-    const store = storage(p);
-    try { res.status(201).json({ id, url: await store.upload(`${p.prefix}/staging/${user.id}/${id}`, mime, bytes) }); }
-    finally { store.close(); }
+    const asset = await transaction(async client => {
+        const user = await account(req,client);
+        await checkUpload(client,user.id,mime,bytes);
+        const { rows: [created] } = await client.query(`INSERT INTO canvas.assets
+            (id,user_id,profile_id,mime,bytes,collection,storage_key,original_mime,reserved_until)
+            SELECT $1,$2,id,$3,$4,$5,$6,$7,clock_timestamp()+$8*interval '1 second'
+            FROM canvas.storage_profiles WHERE status='active' RETURNING profile_id,user_id`,
+        [id,user.id,mime,bytes,binding?.collection,binding?.key,originalMime,uploadSeconds]);
+        if (!created) throw new ApiError(409, "管理员尚未启用对象存储");
+        return created;
+    });
+    try {
+        const p = await profile(asset.profile_id);
+        const store = storage(p);
+        try { res.status(201).json({ id, url: await store.upload(`${p.prefix}/staging/${asset.user_id}/${id}`, mime, bytes) }); }
+        finally { store.close(); }
+    } catch (error) {
+        await cancel(asset.user_id,id);
+        throw error;
+    }
 });
 
 assets.post("/:id/complete", async (req, res) => {
     const user = await account(req);
     const id = uuid.parse(req.params.id);
-    const { rows: [asset] } = await db.query("SELECT * FROM canvas.assets WHERE id = $1 AND user_id = $2", [id, user.id]);
+    const { rows: [asset] } = await db.query("SELECT *,reserved_until>now() AS valid FROM canvas.assets WHERE id = $1 AND user_id = $2", [id, user.id]);
     if (!asset) throw new ApiError(404, "文件不存在");
     if (asset.object_key) return void res.json({ id });
+    if (!asset.valid) throw new ApiError(409, "上传已取消或过期，请重新上传");
     const p = await profile(asset.profile_id);
     const store = storage(p);
     const key = `${p.prefix}/staging/${user.id}/${id}`;
@@ -56,13 +79,18 @@ assets.post("/:id/complete", async (req, res) => {
             }
         }
         await store.copy(key, finalKey, head.ETag);
-        const saved = await db.query("UPDATE canvas.assets SET object_key = $1,sha256=$4 WHERE id = $2 AND user_id = $3 AND object_key IS NULL", [finalKey, id, user.id,digest]).catch(async error => {
-            if (error.code !== "23505") throw error;
-            await store.remove(finalKey).catch(() => undefined);
-            throw new ApiError(409, "该资源键已绑定其他文件，请使用新键");
+        await transaction(async client => {
+            const owner = await account(req,client);
+            const saved = await client.query(`UPDATE canvas.assets SET object_key=$1,sha256=$4,reserved_until=NULL
+                WHERE id=$2 AND user_id=$3 AND object_key IS NULL AND reserved_until>clock_timestamp()`, [finalKey,id,owner.id,digest]);
+            if (!saved.rowCount) throw new ApiError(409, "上传已取消或过期，请重新上传");
+        }).catch(async error => {
+            // 连接中断时提交结果可能未知，只在明确未绑定时删除本次副本。
+            if (error.code === "23505" || error instanceof ApiError) await store.remove(finalKey).catch(() => undefined);
+            if (error.code === "23505") throw new ApiError(409, "该资源键已绑定其他文件，请使用新键");
+            throw error;
         });
-        // 并发确认只保留首次成功绑定的对象，清理失败时交给巡检处理。
-        await store.remove(saved.rowCount ? key : finalKey).catch(() => undefined);
+        await store.remove(key).catch(() => undefined);
         res.json({ id });
     } catch (error) {
         const ready = await db.query("SELECT 1 FROM canvas.assets WHERE id = $1 AND user_id = $2 AND object_key IS NOT NULL", [id, user.id]);
