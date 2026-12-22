@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { reviewStates, taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary } from "@infinite-canvas/shared/wayvia";
+import { reviewStates, taskStates as states, type GenerationDetail, type GenerationOutput, type GenerationSummary, type QueueEvent, type QueueImpact, type QueuePolicy, type QueueRule } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const types = { text: "文本", chat: "画布聊天", image: "图片", video: "视频", audio: "音频" };
@@ -17,30 +17,104 @@ export function TasksPage() {
 }
 
 function QueueControl() {
-    const [state,setState] = useState<{ paused: boolean; accepting: boolean; queued: number; running: number }>();
+    const [state,setState] = useState<QueuePolicy>();
+    const [scope,setScope] = useState("all");
+    const [value,setValue] = useState("");
+    const [impact,setImpact] = useState<QueueImpact>();
+    const [changes,setChanges] = useState<QueueEvent[]>();
+    const [next,setNext] = useState<number | null>(null);
+    const [draft,setDraft] = useState<QueueRule>();
     const [error,setError] = useState("");
     const [pending,setPending] = useState(false);
+    const target = scope==="host" ? `host:${value.trim().toLowerCase()}` : scope==="model" ? `model:${value.trim()}` : scope;
+    const rule = draft ?? (scope==="all" ? state : state?.rules[target]) ?? { accepting:true,paused:false };
+    const labels:Record<string,string> = { all:"全站媒体", "kind:image":"图片", "kind:video":"视频", "kind:audio":"音频", host:"供应商域名", model:"模型 ID" };
+    function title(key:string) {
+        return labels[key] ?? `${labels[key.split(":")[0]]} · ${key.slice(key.indexOf(":")+1)}`;
+    }
+    function describe(item:QueueRule) {
+        return `${item.accepting ? "允许接收" : "停止接收"} · ${item.paused ? "暂停领取" : "允许领取"}`;
+    }
+    async function historyPage(before?:number) {
+        setPending(true);
+        setError("");
+        try {
+            const page = await canvasApi<{items:QueueEvent[];next:number|null}>(`/admin/queues/events?count=20${before ? `&before=${before}` : ""}`);
+            setChanges(old => before && old ? old.concat(page.items) : page.items);
+            setNext(page.next);
+        } catch (reason) { setError(errorMessage(reason)); }
+        finally { setPending(false); }
+    }
     useEffect(() => {
         void canvasApi<NonNullable<typeof state>>("/admin/queues").then(setState).catch(reason => setError(errorMessage(reason)));
     },[]);
-    async function save(event: FormEvent<HTMLFormElement>) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        setError("");
         setPending(true);
         try {
-            await canvasApi("/admin/queues",{ paused: form.has("paused"), accepting: form.has("accepting"), password: form.get("password") });
+            const change = { target,version:state?.version,paused:form.has("paused"),accepting:form.has("accepting") };
+            if (!impact) {
+                setImpact(await canvasApi<QueueImpact>("/admin/queues/preview",change));
+                return;
+            }
+            await canvasApi("/admin/queues",{ ...change,reason:form.get("reason"),password:form.get("password") });
             location.reload();
-        } catch (reason) { setError(errorMessage(reason)); setPending(false); }
+        } catch (reason) { setError(errorMessage(reason)); }
+        finally { setPending(false); }
     }
     return <details className="mt-5 border-y py-4 text-sm">
-        <summary className="cursor-pointer font-medium">媒体队列 {state && `· ${state.accepting ? "接收中" : "已停止接收"} · ${state.paused ? "已暂停领取" : "正在调度"} · ${state.queued} 项排队 · ${state.running} 项处理中`}</summary>
-        {state && <form onSubmit={save} className="mt-4 flex flex-wrap items-center gap-5">
-            <p className="w-full text-muted-foreground">影响全站图片、音频和视频。暂停领取时已下发的任务仍会查询并归档，恢复后会继续处理排队任务。</p>
-            <label className="flex items-center gap-2"><input name="accepting" type="checkbox" defaultChecked={state.accepting} />接收新任务</label>
-            <label className="flex items-center gap-2"><input name="paused" type="checkbox" defaultChecked={state.paused} />暂停领取</label>
-            <Input className="w-auto" type="password" name="password" required autoComplete="current-password" aria-label="管理员密码" placeholder="管理员密码" />
-            <Button disabled={pending}>确认更新队列</Button>
-        </form>}
+        <summary className="cursor-pointer font-medium">媒体队列 {state && `· ${state.queued} 项排队 · ${state.running} 项处理中 · ${Object.keys(state.rules).length} 条细分规则`}</summary>
+        {state && <>
+            <p className="my-3 leading-6 text-muted-foreground">全站和各匹配规则同时生效。任一规则可阻止接收或领取。已下发的任务继续查询和归档。</p>
+            <ul className="divide-y border-y">
+                {Object.entries({ all:state,...state.rules }).map(([key,item]) => <li key={key} className="flex items-center justify-between gap-3 py-2">
+                    <span className="break-all">{title(key)} · {describe(item)}</span>
+                    <Button variant="ghost" disabled={pending} onClick={() => {
+                        setScope(labels[key] ? key : key.split(":")[0]);
+                        setValue(labels[key] ? "" : key.slice(key.indexOf(":")+1));
+                        setDraft(undefined);
+                        setImpact(undefined);
+                        setError("");
+                    }}>选择</Button>
+                </li>)}
+            </ul>
+            <form className="mt-4 space-y-4" onSubmit={submit}>
+                <fieldset disabled={pending} className="flex min-w-0 flex-wrap items-center gap-4" onChange={() => { setImpact(undefined); setError(""); }}>
+                    <select aria-label="队列范围" className="h-10 rounded-md border bg-background px-2" value={scope}
+                        onChange={event => { setScope(event.target.value); setValue(""); setDraft(undefined); }}>
+                        {Object.entries(labels).map(([key,label]) => <option value={key} key={key}>{label}</option>)}
+                    </select>
+                    {(scope==="host" || scope==="model") && <Input className="w-auto max-w-full" value={value} required aria-label={labels[scope]}
+                        placeholder={scope==="host" ? "完整域名，不含路径" : "完整模型 ID"} onChange={event => { setValue(event.target.value); setDraft(undefined); }} />}
+                    <div className="flex flex-wrap gap-4">
+                        <label className="flex items-center gap-2"><input name="accepting" type="checkbox" checked={rule.accepting} onChange={event => setDraft({ ...rule,accepting:event.target.checked })} />接收新任务</label>
+                        <label className="flex items-center gap-2"><input name="paused" type="checkbox" checked={rule.paused} onChange={event => setDraft({ ...rule,paused:event.target.checked })} />暂停领取</label>
+                    </div>
+                </fieldset>
+                {impact ? <div className="space-y-3">
+                    <p role="status" className="break-words bg-muted p-3 leading-6">{title(impact.target)} · {describe(impact)}
+                        <br />匹配 {impact.queued} 项排队，新增暂停 {impact.stopping} 项，解除队列限制 {impact.restarting} 项。另有 {impact.running} 项处理中、{impact.suspended} 项已单独暂停。
+                        <br />数量按预览时统计。恢复领取后，符合账号、渠道和配额条件的任务可能产生费用。</p>
+                    <div className="flex flex-wrap gap-3">
+                        <Input className="min-w-40 flex-1" name="reason" required aria-label="变更原因" placeholder="变更原因" />
+                        <Input className="w-auto max-w-full" type="password" name="password" required autoComplete="current-password" aria-label="管理员密码" placeholder="管理员密码" />
+                        <Button disabled={pending}>确认更新队列</Button>
+                    </div>
+                </div> : <Button disabled={pending} variant="outline">预览影响</Button>}
+            </form>
+            <details className="mt-4" onToggle={event => { if (event.currentTarget.open && !changes) void historyPage(); }}>
+                <summary className="cursor-pointer py-2">变更记录 · 当前版本 {state.version}</summary>
+                {changes?.length===0 && <p>暂无变更</p>}
+                <ol className="divide-y">{changes?.map(item => <li key={item.version} className="break-words py-3 leading-6">
+                    <p>版本 {item.version} · {title(item.target)} · {item.username} · {date(item.at)}</p>
+                    <p className="text-muted-foreground">{describe(item.previous)} → {describe(item.current)}</p>
+                    <p>{item.reason}</p>
+                </li>)}</ol>
+                {next && <Button variant="outline" disabled={pending} onClick={() => void historyPage(next)}>加载更早记录</Button>}
+            </details>
+        </>}
         {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
     </details>;
 }

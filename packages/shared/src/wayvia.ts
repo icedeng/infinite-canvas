@@ -27,6 +27,16 @@ export type ManagedChannel = {
 export type MemberNotice = {
     id: string; topic: "review" | "channel"; message: string; createdAt: string; read: boolean; media: boolean;
 };
+export type QueueRule = { paused:boolean; accepting:boolean };
+export type QueueEvent = {
+    version:number; target:string; at:string; username:string; reason:string; previous:QueueRule; current:QueueRule;
+};
+export type QueuePolicy = QueueRule & {
+    version:number; rules:Record<string,QueueRule>; queued:number; running:number;
+};
+export type QueueImpact = QueueRule & {
+    target:string; version:number; queued:number; running:number; suspended:number; stopping:number; restarting:number;
+};
 export type ModelPolicy = {
     version: number;
     allowHosts: string[];

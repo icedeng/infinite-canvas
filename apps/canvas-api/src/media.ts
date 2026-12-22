@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import type { ModelTask } from "@infinite-canvas/shared/model-http";
+import type { QueuePolicy } from "@infinite-canvas/shared/wayvia";
+import { modelBase } from "./upstream.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { connection } from "./channels.js";
 import { db, transaction } from "./db.js";
@@ -79,10 +81,11 @@ media.post("/", async (req, res) => {
             if (!existing.rows[0].same) throw new ApiError(409, "任务标识已用于其他请求");
             return user.id;
         }
-        const accepting = await client.query("SELECT 1 FROM canvas.queue_control WHERE accepting FOR SHARE");
-        if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收新媒体任务");
         await checkGeneration(client,user.id,kind);
         const { version,channelId,host } = await connection(user.id, groupId, revision, input, client);
+        const accepting = await client.query(`SELECT 1 FROM canvas.queue_control
+            WHERE accepting AND NOT canvas.queue_restricted(rules,$1,$2,$3,false) FOR SHARE`,[kind,host,model]);
+        if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收此类媒体任务");
         const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
             WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (
                 SELECT 1 FROM jsonb_array_elements(p.document->'nodes') n,
@@ -166,21 +169,83 @@ media.post("/:id/:action", (req,res) => control(req,res,false));
 queue.post("/tasks/:id/:action", (req,res) => control(req,res,true));
 queue.get("/queues", async (req,res) => {
     await admin(req);
-    const { rows: [state] } = await db.query(`SELECT paused,accepting,
+    const { rows: [state] } = await db.query(`SELECT paused,accepting,version,rules,
         (SELECT count(*)::int FROM canvas.generation_tasks WHERE kind IN ('image','video','audio')
             AND status IN ('running','waiting','archiving')) AS running,
         (SELECT count(*)::int FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id
             WHERE t.status='queued' AND NOT suspended) AS queued FROM canvas.queue_control`);
     res.json(state);
 });
+queue.get("/queues/events",async (req,res) => {
+    await admin(req);
+    const { before,count } = z.object({before:positive.optional(),count:positive}).strict().parse(req.query);
+    const { rows } = await db.query(`SELECT e.version,e.target,e.created_at AS at,e.reason,u.username,
+        e.before_rule AS previous,e.after_rule AS current FROM canvas.queue_events e
+        JOIN canvas.users u ON u.id=e.actor_id WHERE ($1::int IS NULL OR version<$1)
+        ORDER BY version DESC LIMIT $2`,[before,count+1]);
+    res.json({ items:rows.slice(0,count),next:rows.length>count ? rows[count-1].version : null });
+});
+const queueChange = z.object({
+    target:z.string().refine(target => {
+        if (target==="all" || /^kind:(image|audio|video)$/.test(target)) return true;
+        if (target.startsWith("model:")) return !!target.slice(6).trim();
+        if (!target.startsWith("host:")) return false;
+        const host = target.slice(5);
+        try { return modelBase(`https://${host}`)===`https://${host}` && new URL(`https://${host}`).hostname===host; }
+        catch { return false; }
+    }),
+    version:positive,paused:z.boolean(),accepting:z.boolean(),
+}).strict();
+
+function changeQueue(current:QueuePolicy, change:z.infer<typeof queueChange>) {
+    const { target,version,paused,accepting } = change;
+    if (version!==current.version) throw new ApiError(409,"队列策略已变化，请刷新后重新预览");
+    const next = { paused,accepting };
+    const global = { paused:current.paused,accepting:current.accepting };
+    const before = target==="all" ? global : current.rules[target] ?? { paused:false,accepting:true };
+    const rules = { ...current.rules };
+    if (target!=="all") {
+        if (!paused && accepting) delete rules[target];
+        else rules[target] = next;
+    }
+    return { before,next,rules,...(target==="all" ? next : global) };
+}
+
+queue.post("/queues/preview",async (req,res) => {
+    await admin(req);
+    const input = queueChange.parse(req.body);
+    const { rows:[current] } = await db.query<QueuePolicy>("SELECT * FROM canvas.queue_control");
+    const changed = changeQueue(current,input);
+    const { rows:[impact] } = await db.query(`WITH matches AS (
+        SELECT t.status,j.suspended,
+            $2 OR canvas.queue_restricted($3,t.kind,t.provider_host,t.model,true) AS previous,
+            $4 OR canvas.queue_restricted($5,t.kind,t.provider_host,t.model,true) AS proposed
+        FROM canvas.generation_tasks t JOIN canvas.media_jobs j ON t.id=j.task_id
+        WHERE t.status IN ('queued','running','waiting','archiving')
+        AND $1 IN ('all','kind:'||t.kind,'host:'||t.provider_host,'model:'||t.model)
+    ) SELECT count(*) FILTER (WHERE status='queued' AND NOT suspended)::int AS queued,
+        count(*) FILTER (WHERE status='queued' AND suspended)::int AS suspended,
+        count(*) FILTER (WHERE status<>'queued')::int AS running,
+        count(*) FILTER (WHERE status='queued' AND NOT suspended AND NOT previous AND proposed)::int AS stopping,
+        count(*) FILTER (WHERE status='queued' AND NOT suspended AND previous AND NOT proposed)::int AS restarting
+        FROM matches`,[input.target,current.paused,current.rules,changed.paused,changed.rules]);
+    res.json({ ...input,...impact });
+});
+
 queue.post("/queues", async (req,res) => {
-    const { paused,accepting,password } = z.object({ paused: z.boolean(),accepting: z.boolean(),password: name }).strict().parse(req.body);
+    const input = queueChange.extend({password:name,reason:z.string().trim().min(1)}).parse(req.body);
+    const { target,password,reason,version,accepting,paused } = input;
     await recheck(req,password);
     await transaction(async client => {
         const actor = await admin(req,client);
-        await client.query("UPDATE canvas.queue_control SET paused=$1,accepting=$2", [paused,accepting]);
-        await client.query("INSERT INTO canvas.audit_logs (actor_id,action,request_id) VALUES ($1,$2,$3)",
-            [actor.id, `queue.${accepting ? "accept" : "closed"}.${paused ? "pause" : "resume"}`,res.locals.requestId]);
+        const { rows:[current] } = await client.query<QueuePolicy>("SELECT * FROM canvas.queue_control FOR UPDATE");
+        const changed = changeQueue(current,input);
+        await client.query("UPDATE canvas.queue_control SET paused=$1,accepting=$2,rules=$3,version=version+1",
+            [changed.paused,changed.accepting,changed.rules]);
+        await client.query(`INSERT INTO canvas.queue_events(version,actor_id,target,before_rule,after_rule,reason)
+            VALUES ($1,$2,$3,$4,$5,$6)`,[version+1,actor.id,target,changed.before,changed.next,reason]);
+        await client.query("INSERT INTO canvas.audit_logs (actor_id,action,resource_key,request_id) VALUES ($1,$2,$3,$4)",
+            [actor.id, `queue.${accepting ? "accept" : "closed"}.${paused ? "pause" : "resume"}`,`queue/${version+1}/${target}`,res.locals.requestId]);
     });
     res.sendStatus(204);
 });

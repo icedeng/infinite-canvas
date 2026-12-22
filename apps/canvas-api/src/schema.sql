@@ -258,6 +258,24 @@ CREATE TABLE IF NOT EXISTS canvas.queue_control (
 );
 INSERT INTO canvas.queue_control DEFAULT VALUES ON CONFLICT DO NOTHING;
 ALTER TABLE canvas.queue_control ADD COLUMN IF NOT EXISTS accepting boolean NOT NULL DEFAULT true;
+ALTER TABLE canvas.queue_control ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+ALTER TABLE canvas.queue_control ADD COLUMN IF NOT EXISTS rules jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS canvas.queue_events (
+    version integer PRIMARY KEY,
+    actor_id uuid NOT NULL REFERENCES canvas.users,
+    target text NOT NULL,
+    before_rule jsonb NOT NULL,
+    after_rule jsonb NOT NULL,
+    reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE FUNCTION canvas.queue_restricted(rules jsonb,kind text,host text,model text,check_dispatch boolean)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM unnest(ARRAY['kind:'||kind,'host:'||host,'model:'||model]) AS scope(key)
+        WHERE CASE WHEN check_dispatch THEN (rules->key->>'paused')::boolean ELSE NOT (rules->key->>'accepting')::boolean END
+    )
+$$;
 
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='canvas.assets'::regclass AND conname='asset_collections') THEN

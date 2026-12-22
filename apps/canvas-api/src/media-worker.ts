@@ -24,7 +24,8 @@ async function claim(): Promise<Job | undefined> {
     const { rows: [job] } = await db.query<Job>(`WITH candidate AS (
         SELECT j.task_id,t.status FROM canvas.media_jobs j JOIN canvas.generation_tasks t ON j.task_id=t.id
         WHERE NOT j.suspended AND (j.lease_until IS NULL OR j.lease_until<=now()) AND j.next_run<=now()
-        AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND NOT (SELECT paused FROM canvas.queue_control)
+        AND (t.status IN ('waiting','archiving','running') OR (t.status='queued' AND EXISTS (
+            SELECT 1 FROM canvas.queue_control WHERE NOT paused AND NOT canvas.queue_restricted(rules,t.kind,t.provider_host,t.model,true))
             AND EXISTS (SELECT 1 FROM canvas.site WHERE settings->>'mode'='normal' AND NOT (settings->'disabled' ? t.kind))
             AND NOT EXISTS (SELECT 1 FROM canvas.quota_policy q WHERE q.rules ? 'concurrent'
                 AND (q.rules->>'concurrent')::bigint <= (SELECT count(*) FROM canvas.generation_tasks active
@@ -187,14 +188,17 @@ async function execute(job: Job, signal: AbortSignal) {
             storage(p).close();
             await locked(job, async client => {
                 await checkSite(client,input.kind);
-                if (!await canDispatch(client,job.user_id)) {
+                const dispatch = await client.query(`SELECT 1 FROM canvas.queue_control
+                    WHERE NOT paused AND NOT canvas.queue_restricted(rules,$1,$2,$3,true) FOR SHARE`,
+                [input.kind,new URL(base).hostname,input.model]);
+                if (!dispatch.rowCount || !await canDispatch(client,job.user_id)) {
                     await client.query("UPDATE canvas.media_jobs SET lease=NULL,lease_until=NULL WHERE task_id=$1", [job.task_id]);
                     return;
                 }
-                const allowed = await client.query(`SELECT 1 FROM canvas.users u,canvas.channel_keys k,canvas.storage_profiles p,canvas.queue_control q,
+                const allowed = await client.query(`SELECT 1 FROM canvas.users u,canvas.channel_keys k,canvas.storage_profiles p,
                     canvas.channel_settings s,canvas.model_policy policy
                     WHERE u.id=$1 AND u.status='active' AND k.user_id=u.id AND k.group_id=$2 AND k.version=$3
-                    AND p.id=$4 AND p.status='active' AND NOT q.paused AND s.user_id=u.id AND s.revision=$5
+                    AND p.id=$4 AND p.status='active' AND s.user_id=u.id AND s.revision=$5
                     AND NOT ($6=ANY(policy.disabled_models) OR $7=ANY(policy.disabled_scripts) OR $8=ANY(policy.deny_hosts))
                     AND (cardinality(policy.allow_hosts)=0 OR $8=ANY(policy.allow_hosts)) FOR SHARE`,
                 [job.user_id,input.groupId,job.key_version,p.id,input.revision,input.model,input.scriptId,new URL(base).hostname]);

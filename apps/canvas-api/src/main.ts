@@ -39,7 +39,8 @@ if (process.env.CANVAS_MASTER_KEY_FILE) {
     app.use("/api/canvas/models", express.json({ limit: config.CANVAS_MODEL_BYTES }), models);
 }
 if (process.env.CANVAS_MEDIA_WORKERS) {
-    await db.query("SELECT 1 FROM canvas.media_jobs, canvas.media_inputs, canvas.queue_control LIMIT 0");
+    await db.query(`SELECT q.version,canvas.queue_restricted(q.rules,'','','',true)
+        FROM canvas.media_jobs,canvas.media_inputs,canvas.queue_control q,canvas.queue_events LIMIT 0`);
     const { media,queue } = await import("./media.js");
     startWorkers = (await import("./media-worker.js")).startWorkers;
     app.use("/api/canvas/tasks", express.json({ limit: config.CANVAS_MODEL_BYTES }), media);
