@@ -14,7 +14,7 @@
 - 确认现有 Caddy 能访问宿主机回环地址。仅在共享实例配置中导入本目录的站点块。先备份已有配置和挂载信息，首次增加挂载需要维护窗口重建共享容器。不得替换其他站点或同时启动第二个监听公网端口的代理。
 - 向 Caddy 单独提供 `CANVAS_PORT`、`CANVAS_CERT_FILE`、`CANVAS_KEY_FILE` 和 `CANVAS_CF_RANGES`。证书与私钥路径均指向 Caddy 容器内只读文件，须覆盖 `canvas.wayvia.dev`。来源范围使用经核对的 Cloudflare 官方 IPv4 和 IPv6 网段，以空格分隔。仅依据直接连接地址限制来源。执行配置校验，缺少来源范围、证书或端口时停止发布。
 - 域名保持代理，使用严格校验的 HTTPS 回源。为该域名的 `/api/*`、HTML、`/config.js` 和所有应用路由设置绕过缓存，检查其他规则与 Worker 不覆盖。仅对带内容摘要的静态资源另行配置缓存。保留 Cookie、Origin 与 SSE 连续响应。不要给站点配置固定 `/v1` 上游或 API 自动重试。
-- 验证 `/api/canvas/auth/me` 未登录为 401、未知 API 与缺失构建资源为 404。直接访问 `/works?id=…`、`/notices`、`/history`、`/admin/tasks`、`/admin/channel-templates` 和 `/admin/models` 应能打开应用。仅发布受信任的本站品牌图片至 `/branding/`，缺失文件不得返回页面 HTML。确认登录和读取接口无共享缓存，逐次核对 `X-Request-Id`。用已登录的站点公告事件和实际模型事件分别验证首段、后续事件及断连。私有桶额外验证上传、条件复制、跨域读取、Range 和旧桶读取。
+- 验证 `/api/canvas/auth/me` 未登录为 401、未知 API 与缺失构建资源为 404。直接访问 `/create`、`/create/history`、`/assets`、`/prompts`、`/extensions/…`、`/works?id=…`、`/notices`、`/history`、`/admin/tasks`、`/admin/channel-templates` 和 `/admin/models` 应能打开应用。仅发布受信任的本站品牌图片至 `/branding/`，缺失文件不得返回页面 HTML。确认登录和读取接口无共享缓存，逐次核对 `X-Request-Id`。用已登录的站点公告事件和实际模型事件分别验证首段、后续事件及断连。私有桶额外验证上传、条件复制、跨域读取、Range 和旧桶读取。
 
 ## 回滚与恢复
 

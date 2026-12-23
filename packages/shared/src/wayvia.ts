@@ -211,6 +211,7 @@ export type StorageProbe = { id: string; put: string; get: string; content: stri
 export type ProjectSummary = Pick<CanvasDocument, "id" | "title" | "createdAt" | "updatedAt"> & {
     revision: number;
     nodeCount: number;
+    connectionCount: number;
 };
 export type CloudProject = { document: CanvasDocument; revision: number };
 export type ProjectList = { items: ProjectSummary[]; next: string | null };

@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import type { CreateSession } from "@workbench/services/create/logs";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
-import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useProjectLibrary } from "@workbench/hooks/use-project-library";
 import { useCreateSessionStore } from "@workbench/stores/use-create-session-store";
 
 const RECENT_LIMIT = 5;
@@ -23,8 +23,7 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
     const { search } = useLocation();
     const sessions = useCreateSessionStore((state) => state.sessions);
     const hydrated = useCreateSessionStore((state) => state.hydrated);
-    const projects = useCanvasStore((state) => state.projects);
-    const projectsHydrated = useCanvasStore((state) => state.hydrated);
+    const { projects, hydrated: projectsHydrated } = useProjectLibrary();
     const activeSession = new URLSearchParams(search).get("session");
     const navigate = useNavigate();
     const renameSession = useCreateSessionStore((state) => state.renameSession);

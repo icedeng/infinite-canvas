@@ -34,7 +34,7 @@ const appTabs: SettingsTab[] = [
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
-].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences", "builtin:appearance"].includes(tab.id)));
+].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences", "builtin:appearance", "builtin:prompt-sources"].includes(tab.id)));
 
 function AppConfigPanel() {
     const configInputRef = useRef<HTMLInputElement>(null);
@@ -93,7 +93,7 @@ function AppConfigPanel() {
     const content = network.kind === "cloud" && location.pathname !== "/channels" && activeId === "builtin:channels"
         ? <div className="space-y-4 p-6">
             <h2 className="text-lg font-medium">个人渠道与模型</h2>
-            <p className="text-sm text-muted-foreground">密钥在独立设置页录入，该页面不加载工作台插件。保存后回到画布，刷新渠道再继续生成。</p>
+            <p className="text-sm text-muted-foreground">密钥在独立设置页录入，该页面不加载工作台插件。保存后回到工作台，刷新渠道再继续生成。</p>
             <div className="flex flex-wrap gap-3">
                 <Button asChild><a href="/channels" target="_blank" rel="noopener noreferrer">打开渠道设置</a></Button>
                 <Button variant="outline" onClick={() => void channelWrites.flush().then(() => loadChannelConfig())

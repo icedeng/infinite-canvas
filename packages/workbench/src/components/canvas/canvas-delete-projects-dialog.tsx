@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { AlertDialog } from "radix-ui";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { LoaderCircle, X } from "lucide-react";
@@ -13,11 +13,16 @@ export function CanvasDeleteProjectsDialog() {
     const removeSelectedIds = useCanvasUiStore((state) => state.removeSelectedProjectIds);
     const { deleteProjects } = useCanvasProjectActions(`delete-projects:${JSON.stringify(ids)}`);
     const deletions = useCanvasStore((state) => state.projectDeletions);
-    const deleting = ids.some((id) => deletions[id] === "pending");
+    const [submitting, setSubmitting] = useState(false);
+    const deleting = submitting || ids.some((id) => deletions[id] === "pending");
     const failed = ids.some((id) => deletions[id] === "error");
     const opener = useRef<HTMLElement | null>(null);
     const confirm = async () => {
-        if (!await deleteProjects(ids) || useCanvasUiStore.getState().deleteProjectIds !== ids) return;
+        if (deleting) return;
+        setSubmitting(true);
+        const removed = await deleteProjects(ids);
+        setSubmitting(false);
+        if (!removed || useCanvasUiStore.getState().deleteProjectIds !== ids) return;
         removeSelectedIds(ids);
         setDeleteIds([]);
     };

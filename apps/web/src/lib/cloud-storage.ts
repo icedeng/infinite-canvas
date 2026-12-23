@@ -73,14 +73,32 @@ function creationRecords(kind: "agent" | "image" | "audio" | "video"): StorageCo
 export function cloudStorage(userId: string, initialProjectId: string, report: (message: string) => void): StorageAdapter {
     const revisions = new Map<string, number>();
     const preferencesKey = (key: string) => `wayvia:view:${userId}:${key}`;
-    const records = () => canvasApi<ChatSyncRecord[]>(`/chats?project=${encodeURIComponent(initialProjectId)}`);
+    const records = () => !initialProjectId ? Promise.resolve([]) : canvasApi<ChatSyncRecord[]>(`/chats?project=${encodeURIComponent(initialProjectId)}`);
     const works = () => canvasApi<WorkSyncRecord[]>("/works");
     return {
         kind: "cloud",
         projects: {
             ...inactive,
             initialProjectId,
-            iterate: unavailable,
+            tombstones: async () => [],
+            async deleteProject(key) {
+                await canvasApi(`/projects/${encodeURIComponent(key)}/delete`, { revision: revisions.get(key) });
+                revisions.delete(key);
+                return { key, value: null, deletedAt: new Date().toISOString() };
+            },
+            library: {
+                list(after, signal) {
+                    const params = new URLSearchParams({ count: "24" });
+                    if (after) params.set("after", after);
+                    return canvasApi(`/projects?${params}`, undefined, signal);
+                },
+                rename: ({ id, revision }, title) => canvasApi(`/projects/${encodeURIComponent(id)}/rename`, { revision, title }),
+                remove: items => canvasApi("/projects/batch/remove", { items: items.map(({ id, revision }) => ({ id, revision })) }),
+                async export(ids, signal) {
+                    const { exportBundle } = await import("./cloud-archive");
+                    return exportBundle(userId, ids, "canvas", signal);
+                },
+            },
             async getItem<T>(key: string) {
                 try {
                     const result = await canvasApi<CloudProject>(`/projects/${encodeURIComponent(key)}`);

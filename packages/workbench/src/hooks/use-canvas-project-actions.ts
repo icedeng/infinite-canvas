@@ -1,3 +1,7 @@
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import type { ProjectList } from "@infinite-canvas/shared/wayvia";
+import { storage } from "@workbench/services/storage/runtime";
+import { projectListKey } from "./use-project-library";
 import { useCallback, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
@@ -10,6 +14,18 @@ import { usePluginViewScope } from "./use-plugin-view-scope";
 
 export function useCanvasProjectActions(viewKey: string, parentSignal?: AbortSignal) {
     const viewId = useId();
+    const client = useQueryClient();
+    const library = !storage.projects.initialProjectId && storage.projects.library;
+    const change = useCallback(async (ids: string[], title?: string) => {
+        if (!library) throw new PluginError("PLUGIN_OPERATION_FAILED");
+        const pages = client.getQueryData<InfiniteData<ProjectList>>(projectListKey)?.pages;
+        const items = pages?.flatMap(page => page.items).filter(item => ids.includes(item.id));
+        if (!items || items.length !== ids.length) throw new PluginError("PLUGIN_NOT_FOUND");
+        try {
+            if (title !== undefined) await library.rename(items[0], title);
+            else await library.remove(items);
+        } finally { await client.invalidateQueries({ queryKey: projectListKey }); }
+    }, [client, library]);
     const scope = usePluginViewScope(`project-actions:${viewId}:${viewKey}`, undefined, parentSignal);
     const pending = useRef<{ scope: ScopeBinding } | null>(null);
     const [creatingScope, setCreatingScope] = useState<ScopeBinding | null>(null);
@@ -38,13 +54,14 @@ export function useCanvasProjectActions(viewKey: string, parentSignal?: AbortSig
     const renameProject = useCallback(async (projectId: string, title: string) => {
         if (!scope || scope.signal.aborted) return false;
         try {
-            await renameCanvasProject(projectId, title);
+            if (library) await change([projectId], title);
+            else await renameCanvasProject(projectId, title);
             return !scope.signal.aborted;
         } catch (error) {
             reportFailure(error, scope, "暂时无法保存画布，请重试。");
             return false;
         }
-    }, [reportFailure, scope]);
+    }, [change, library, reportFailure, scope]);
     const copyProject = useCallback(async (projectId: string) => {
         if (!scope || scope.signal.aborted || pending.current?.scope === scope) return null;
         const request = { scope };
@@ -69,12 +86,13 @@ export function useCanvasProjectActions(viewKey: string, parentSignal?: AbortSig
     const deleteProjects = useCallback(async (projectIds: string[]) => {
         if (!scope || scope.signal.aborted) return false;
         try {
-            await deleteCanvasProjects(projectIds);
+            if (library) await change(projectIds);
+            else await deleteCanvasProjects(projectIds);
             return !scope.signal.aborted;
         } catch (error) {
             reportFailure(error, scope, "画布尚未删除完成，请重试。");
             return false;
         }
-    }, [reportFailure, scope]);
+    }, [change, library, reportFailure, scope]);
     return { scope, createProject, renameProject, copyProject, deleteProjects, creating: Boolean(scope && !scope.signal.aborted && creatingScope === scope) };
 }

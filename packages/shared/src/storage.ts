@@ -1,3 +1,4 @@
+import type { ProjectList, ProjectSummary } from "./wayvia.js";
 import type { StorageMode } from "./runtime.js";
 import type { CanvasDocument, CanvasWebVideoTask, PluginStandaloneWork } from "./canvas/schema/canvas.js";
 import type { ChatSyncRecord, ProjectDeletion, StorageRecord, WorkSyncRecord } from "./storage-data.js";
@@ -39,6 +40,12 @@ export interface StorageAdapter {
     readonly projects: StorageCollection & {
         /** 云端列表独立分页，编辑器只加载当前项目。 */
         initialProjectId?: string;
+        library?: {
+            list(after: string, signal: AbortSignal): Promise<ProjectList>;
+            rename(item: ProjectSummary, title: string): Promise<void>;
+            remove(items: ProjectSummary[]): Promise<void>;
+            export(ids: string[], signal: AbortSignal): Promise<Blob>;
+        };
         deleteProject?(key: string, deletion: ProjectDeletion): Promise<StorageRecord<CanvasDocument>>;
     };
     readonly works: StorageCollection & {

@@ -18,7 +18,7 @@ import { canvasApi, errorMessage } from "@/lib/canvas-api";
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
 const pageId = params.get("editor");
-const back = <a href="/canvas" className="inline-flex items-center gap-2 text-sm hover:underline"><ArrowLeft className="size-4" />我的画布</a>;
+const back = <a href={id ? "/works" : "/"} className="inline-flex items-center gap-2 text-sm hover:underline"><ArrowLeft className="size-4" />{id ? "独立作品" : "工作台"}</a>;
 
 export function WorkEditor({ readOnly,error }:{readOnly:boolean;error:string}) {
     const [record,setRecord] = useState<WorkSyncRecord|null>();
@@ -72,7 +72,7 @@ export function WorkEditor({ readOnly,error }:{readOnly:boolean;error:string}) {
         {id && record===null ? <p>作品不存在或当前账号无权访问。</p>
             : !binding || loading || (id && !record) ? !problem && <p role="status">正在读取作品和编辑器…</p>
             : !editors.length ? <p className="leading-7 text-muted-foreground">{record
-                ? `未找到匹配的编辑器「${record.work.owner}」。作品与附件保留，可返回“我的画布”导出。`
+                ? `未找到匹配的编辑器「${record.work.owner}」。作品与附件保留，可返回“独立作品”导出。`
                 : "目前没有开放独立作品编辑器。请联系管理员启用支持独立作品的已审核插件。"}</p>
             : id ? <ul className="divide-y border-y">{editors.map(({item,entry}) => <li key={entry.id}>
                 <a className="block py-4 hover:underline" href={`/works?${new URLSearchParams({ id,editor:entry.id })}`}>使用{item.title}打开</a>

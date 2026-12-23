@@ -28,7 +28,7 @@ canvas.wayvia.dev {
 		file_server
 	}
 
-	@page path / /activate /canvas /canvas/* /admin /admin/* /channels /history /usage /works /notices /assets /index.html
+	@page path / /activate /create /create/history /prompts /extensions/* /canvas /canvas/* /admin /admin/* /channels /history /usage /works /notices /assets /index.html
 	handle @page {
 		header Cache-Control no-cache
 		rewrite * /index.html

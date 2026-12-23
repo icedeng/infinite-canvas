@@ -28,11 +28,11 @@ export function AccountForm({ activation, token }: { activation: boolean; token:
                 setActivated(user.username);
             } else {
                 const account = await canvasApi<WayviaAccount>("/auth/login", { username: input.get("username"), password });
-                const { pathname,search } = location;
-                if (/^\/canvas\/[a-zA-Z0-9_-]+\/?$/.test(pathname)) location.replace(pathname);
-                else if (account.admin && pathname.startsWith("/admin/")) location.replace(pathname+search);
-                else if (account.duty!=="member" && pathname==="/admin/duty") location.replace(pathname);
-                else location.replace(account.admin ? "/admin/overview" : "/canvas");
+                const { pathname } = location;
+                const allowed = /^\/(?:canvas(?:\/[a-zA-Z0-9_-]+)?|create(?:\/history)?|assets|prompts|extensions\/[^/]+|channels|notices|history|usage|works)?\/?$/.test(pathname);
+                const management = (account.admin && (pathname === "/admin" || pathname.startsWith("/admin/"))) || (account.duty !== "member" && pathname === "/admin/duty");
+                if (allowed || management) location.reload();
+                else location.replace("/");
             }
         } catch (reason) { setError(errorMessage(reason)); }
         finally { setPending(false); }

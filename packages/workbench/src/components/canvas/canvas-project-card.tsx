@@ -5,12 +5,13 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { SpotlightCard } from "@workbench/components/ui/react-bits";
 
-import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
+import type { LibraryProject } from "@workbench/hooks/use-project-library";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
 import { useProjectExport } from "@workbench/hooks/use-project-export";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
 
-export function CanvasProjectCard({ project }: { project: CanvasProject }) {
+export function CanvasProjectCard({ project }: { project: LibraryProject }) {
     const exportProjects = useProjectExport();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -83,7 +84,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                     >
                         <h2 className="truncate text-xl font-semibold">{project.title}</h2>
                         <p className="mt-3 text-sm leading-6 text-stone-600 dark:text-stone-400">
-                            {deletionStatus === "pending" ? "正在删除画布…" : deletionStatus === "error" ? "删除未完成，请重试" : `${project.nodes.length} 个节点 · ${project.connections.length} 条连线`}
+                            {deletionStatus === "pending" ? "正在删除画布…" : deletionStatus === "error" ? "删除未完成，请重试" : `${"nodeCount" in project ? project.nodeCount : project.nodes.length} 个节点 · ${"connectionCount" in project ? project.connectionCount : project.connections.length} 条连线`}
                         </p>
                     </button>
                 )}

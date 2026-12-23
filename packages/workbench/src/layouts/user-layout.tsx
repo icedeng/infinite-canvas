@@ -6,6 +6,7 @@ import type { PluginLayout, PluginLayoutProps } from "@infinite-canvas/plugin-sd
 import { layouts, pages } from "@infinite-canvas/plugin-sdk/builtin";
 import type { RegisteredContribution, ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import type { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
+import { storage } from "@workbench/services/storage/runtime";
 import { CanvasMcpBridge } from "@workbench/components/agent/canvas-mcp-bridge";
 import { AgentPanel } from "@workbench/components/agent/agent-panel";
 import { AppConfigModal } from "@workbench/components/layout/app-config-modal";
@@ -23,7 +24,7 @@ import { workspaceBinding } from "@workbench/lib/plugins/registry";
 import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { usePluginViewScope } from "@workbench/hooks/use-plugin-view-scope";
 
-const brand = <Link to="/" className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-medium tracking-tight">
+const defaultBrand = <Link to="/" className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-base font-medium tracking-tight">
     <span className="size-5 bg-current" style={{ mask: "url(/logo.svg) center / contain no-repeat" }} />无限画布
 </Link>;
 
@@ -32,7 +33,7 @@ type NavigationEntry = Omit<PluginLayoutProps["items"][number], "label"> & {
     icon: ReactNode;
 };
 
-function LayoutFrame({ entry, parentSignal, fallback, ...props }: Pick<PluginLayoutProps, "items" | "actions" | "navigation" | "children"> & { entry: RegisteredContribution<PluginLayout>; parentSignal: AbortSignal; fallback: ReactNode }) {
+function LayoutFrame({ entry, parentSignal, fallback, ...props }: Pick<PluginLayoutProps, "items" | "actions" | "navigation" | "children" | "brand"> & { entry: RegisteredContribution<PluginLayout>; parentSignal: AbortSignal; fallback: ReactNode }) {
     const viewId = useId();
     const [view, setView] = useState<{ entry: RegisteredContribution<PluginLayout>; scope: PluginScope; binding: ScopeBinding }>();
     useLayoutEffect(() => {
@@ -48,10 +49,10 @@ function LayoutFrame({ entry, parentSignal, fallback, ...props }: Pick<PluginLay
     const contribution = current ? getPluginContributions(layouts, current.binding, current.scope).find((item) => item.entry.id === entry.id) : undefined;
     if (!contribution) return fallback;
     const Frame = contribution.item.Frame;
-    return <Frame {...props} ctx={contribution.ctx} Link={Link} brand={brand} />;
+    return <Frame {...props} ctx={contribution.ctx} Link={Link} />;
 }
 
-export default function UserLayout({ children }: { children: ReactNode }) {
+export default function UserLayout({ children, accountActions, brand = defaultBrand }: { children: ReactNode; accountActions?: ReactNode; brand?: ReactNode }) {
     const tools = useContext(NavigationContext);
     const { pathname } = useLocation();
     const canvas = useMatch("/canvas/:id");
@@ -73,7 +74,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     }
     const entries = (binding ? resolveNavigation(catalog, binding) : catalog).map(({ icon, ...item }) => ({ ...item, label: <>{icon}<span>{item.title}</span></> }));
     const items = entries.filter((item) => !item.hidden);
-    const actions = <UserStatusActions />;
+    const actions = <><UserStatusActions />{accountActions}</>;
     const navigation = <AppTopNav items={items} brand={brand} actions={actions} />;
     const sidebar = !canvas;
     const [isDesktop, setIsDesktop] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 64rem)").matches);
@@ -107,15 +108,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         </div>
     </div>;
     return <NavigationCatalogContext.Provider value={entries}>
-        <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+        <div className={`flex ${storage.kind === "cloud" ? "h-full" : "h-dvh"} overflow-hidden bg-background text-foreground`}>
             <div className="h-full min-w-0 flex-1 overflow-hidden">
                 {!canvas && layout && binding ? <PluginBoundary resetKey={layout} pluginId={layout.pluginId} contributionId={`${layout.point}/${layout.id}`} callbackName="Frame" fallback={standard}>
-                    <LayoutFrame entry={layout} parentSignal={binding.signal} fallback={standard} items={items} actions={actions} navigation={navigation}>{page}</LayoutFrame>
+                    <LayoutFrame brand={brand} entry={layout} parentSignal={binding.signal} fallback={standard} items={items} actions={actions} navigation={navigation}>{page}</LayoutFrame>
                 </PluginBoundary> : standard}
             </div>
             {createPortal(children, pageRoot)}
-            <StorageNotice>{(noticeOpen) => <AppConfigModal noticeOpen={noticeOpen} />}</StorageNotice>
-            <CanvasMcpBridge />
+            {canvas && storage.kind === "cloud" ? <AppConfigModal noticeOpen={false} /> : <StorageNotice>{(noticeOpen) => <AppConfigModal noticeOpen={noticeOpen} />}</StorageNotice>}
+            {storage.kind !== "cloud" && <CanvasMcpBridge />}
             <AgentPanel />
         </div>
     </NavigationCatalogContext.Provider>;

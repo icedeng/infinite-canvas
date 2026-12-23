@@ -4,11 +4,11 @@ import { createRoot } from "react-dom/client";
 import {
     Activity, Bell, Blocks, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
     LogOut, Moon, Network, PanelsTopLeft, Plug, ScrollText, Settings2, ShieldCheck, SlidersHorizontal,
-    Sun, Users, Workflow,
+    Sun, Users, Workflow, CircleUserRound,
 } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
-import type { SiteStatus, WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { siteLinks, type SiteStatus, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
 import { bindAccount, CanvasApiError, canvasApi, canvasRequest, errorMessage } from "@/lib/canvas-api";
 import { AccountForm } from "@/pages/auth";
@@ -26,16 +26,17 @@ import { SiteBrand, SitePage, SiteNotice } from "@/pages/admin/site";
 import { OperationsPage } from "@/pages/admin/operations";
 import { PluginsPage } from "@/pages/admin/plugins";
 import { SecurityPage } from "@/pages/admin/security";
-import { ProjectsPage } from "@/pages/projects";
+import { StandaloneWorks } from "@/pages/projects";
 import { GenerationHistory } from "@/pages/projects/history";
 import { NoticesPage } from "@/pages/projects/notices";
-import type { CloudEditor } from "@/pages/projects/editor";
+import type { CloudWorkbench } from "@/pages/projects/workbench";
 import type { ChannelSettings } from "@/pages/projects/channels";
 import type { WorkEditor } from "@/pages/projects/work-editor";
 
 const adminPage = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const workPage = location.pathname==="/works";
+const workspace = !adminPage && !["/activate", "/channels", "/works", "/history", "/notices", "/usage"].includes(location.pathname);
 const sections = [
     ["总览与统计", [["overview","概览与用量",LayoutDashboard],["reports","趋势与汇总",ChartColumn]]],
     ["账号与权限", [["users","用户与邀请",Users],["security","账号安全",ShieldCheck],["quotas","分组与配额",SlidersHorizontal]]],
@@ -52,6 +53,7 @@ const activation = location.pathname === "/activate";
 const linkToken = activation ? location.hash.slice(1) : "";
 if (activation) history.replaceState(null, "", "/activate");
 document.title = "Wayvia · 无限画布";
+document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 
 function AdminNavigation() {
     const sidebar = useRef<HTMLDivElement>(null);
@@ -105,7 +107,7 @@ function Wayvia() {
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
     }, [dark]);
-    const [Editor, setEditor] = useState<typeof CloudEditor>();
+    const [Workbench, setWorkbench] = useState<typeof CloudWorkbench>();
     const [Channels,setChannels] = useState<typeof ChannelSettings>();
     const [Works,setWorks] = useState<typeof WorkEditor>();
     const [storageError, setStorageError] = useState("");
@@ -114,7 +116,7 @@ function Wayvia() {
     useEffect(() => {
         let request: AbortController | undefined;
         function refresh(event?:Event) {
-            if ((projectId || workPage) && account && event?.type!=="notices") {
+            if ((workspace || workPage) && account && event?.type!=="notices") {
                 void import("@workbench/lib/plugins/manager").then(({ refreshPlugins }) => refreshPlugins())
                     .then(() => setPluginError(""),() => setPluginError("无法更新已审核插件清单，请检查网络"));
             }
@@ -142,12 +144,12 @@ function Wayvia() {
         if (activation) return;
         void canvasApi<WayviaAccount>("/auth/me").then(async user => {
             bindAccount(user.id);
-            if (projectId || workPage || location.pathname === "/channels") {
+            if (workspace || workPage || location.pathname === "/channels") {
                 const { startCloud } = await import("@infinite-canvas/workbench/startup/cloud");
                 const { cloudStorage } = await import("@/lib/cloud-storage");
                 const { cloudChannels, channelRevision } = await import("@/lib/cloud-channels");
                 const { createCloudModels } = await import("@infinite-canvas/workbench/services/api/models/cloud");
-                const plugins = projectId || workPage ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
+                const plugins = workspace || workPage ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
                 await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
                 if (plugins) {
                     const { refreshPlugins } = await import("@workbench/lib/plugins/manager");
@@ -156,9 +158,9 @@ function Wayvia() {
                 if (workPage) {
                     const { WorkEditor } = await import("@/pages/projects/work-editor");
                     setWorks(() => WorkEditor);
-                } else if (projectId) {
-                    const { CloudEditor } = await import("@/pages/projects/editor");
-                    setEditor(() => CloudEditor);
+                } else if (workspace) {
+                    const { CloudWorkbench } = await import("@/pages/projects/workbench");
+                    setWorkbench(() => CloudWorkbench);
                 } else {
                     const { ChannelSettings } = await import("@/pages/projects/channels");
                     setChannels(() => ChannelSettings);
@@ -188,16 +190,43 @@ function Wayvia() {
         } catch (reason) { setError(errorMessage(reason)); setExiting(false); }
     }
 
-    if (Editor && projectId) return <Editor projectId={projectId} error={storageError} notice={<>
-        <SiteNotice status={site} />{pluginError && <p role="alert" className="px-5 py-2 text-sm">{pluginError}</p>}
-    </>} />;
+    if (Workbench && account) {
+        const actions = <Popover>
+            <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="ml-1 h-7 shrink-0 gap-1 px-1.5" aria-label={`${account.username}，账号菜单，${site?.unread ?? 0} 条未读通知`}>
+                    <CircleUserRound /><span className="hidden max-w-28 truncate sm:inline">{account.username}</span>
+                    {site?.unread ? <span className="text-xs">{site.unread}</span> : <ChevronDown />}
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-52 overflow-y-auto p-1">
+                <nav aria-label="账号" className="grid text-sm [&_a]:flex [&_a]:items-center [&_a]:gap-2 [&_a]:rounded-md [&_a]:px-3 [&_a]:py-2 [&_a:hover]:bg-accent [&_svg]:size-4">
+                    <p className="truncate border-b px-3 py-2 text-muted-foreground">{account.username}</p>
+                    <a href="/notices"><Bell />站内通知 {site?.unread || null}</a>
+                    <a href="/history"><ListChecks />云端任务与结果</a>
+                    <a href="/usage"><ChartColumn />我的用量</a>
+                    <a href="/works"><FolderOpen />独立作品</a>
+                    <a href="/channels"><Plug />个人渠道</a>
+                    {account.admin && <a href="/admin/overview"><Settings2 />系统管理</a>}
+                    {account.duty !== "member" && <a href="/admin/duty"><ShieldCheck />{account.duty === "ops" ? "故障记录" : "审核任务"}</a>}
+                    {site && (Object.keys(siteLinks) as (keyof typeof siteLinks)[]).map(key => site[key] &&
+                        <a key={key} href={site[key]} target="_blank" rel="noopener noreferrer">{siteLinks[key]}</a>)}
+                    <Button variant="ghost" className="justify-start" disabled={exiting} onClick={exit}><LogOut />退出登录</Button>
+                </nav>
+            </PopoverContent>
+        </Popover>;
+        return <Workbench actions={actions} title={site?.title} logo={site?.logo} error={storageError} notice={<>
+            <SiteNotice status={site} />
+            {(pluginError || error) && <p role="alert" className="px-5 py-2 text-sm">{error || pluginError}</p>}
+        </>} />;
+    }
     return <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
         <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-2 sm:gap-3 sm:px-10">
             <SiteBrand status={site} />
             <span className="hidden text-sm text-muted-foreground sm:block">{adminPage && account?.admin ? "系统管理" : "无限画布"}</span>
             <div className="ml-auto flex items-center gap-1 sm:min-w-0">
-                {account?.admin && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/overview"}>{adminPage ? "我的画布" : "系统管理"}</a></Button>}
-                {account && account.duty!=="member" && <Button variant="ghost" asChild><a href={adminPage ? "/canvas" : "/admin/duty"}>{adminPage ? "我的画布" : account.duty==="ops" ? "故障记录" : "审核任务"}</a></Button>}
+                {account && <Button variant="ghost" asChild><a href="/">工作台</a></Button>}
+                {account?.admin && !adminPage && <Button variant="ghost" asChild><a href="/admin/overview">系统管理</a></Button>}
+                {account && !adminPage && account.duty!=="member" && <Button variant="ghost" asChild><a href="/admin/duty">{account.duty==="ops" ? "故障记录" : "审核任务"}</a></Button>}
                 <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
                 {account && <>
                     <Button variant="ghost" asChild><a href="/notices" aria-label={`站内通知，${site?.unread ?? 0} 条未读`}><Bell />{site?.unread || null}</a></Button>
@@ -211,11 +240,11 @@ function Wayvia() {
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : Channels ? <Channels />
-            : Works ? <Works readOnly={site?.mode==="readonly"} error={pluginError} />
+            : Works ? <><Works readOnly={site?.mode==="readonly"} error={pluginError} />
+                {!new URLSearchParams(location.search).has("id") && <StandaloneWorks userId={account.id} readOnly={site?.mode === "readonly"} />}</>
             : location.pathname === "/notices" ? <NoticesPage />
             : location.pathname === "/history" ? <GenerationHistory />
             : location.pathname === "/usage" ? <UsagePage />
-            : !adminPage ? <ProjectsPage userId={account.id} readOnly={site?.mode === "readonly"} />
             : section==="duty" && account.duty!=="member" ? <DutyPage duty={account.duty} />
             : account.admin ? <div className="xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[14rem_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
                 <AdminNavigation />

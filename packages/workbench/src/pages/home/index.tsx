@@ -24,9 +24,10 @@ import { useReferenceImages } from "@workbench/hooks/use-reference-images";
 import { useReferencePaste } from "@workbench/hooks/use-reference-paste";
 import { ALL_PROMPTS_OPTION, type Prompt } from "@workbench/services/api/prompts";
 import { savePromptAssets } from "@workbench/services/prompt-assets";
+import { storage } from "@workbench/services/storage/runtime";
 import { stageCreateDraft } from "@workbench/services/create/draft";
 import { greeting } from "@workbench/lib/greeting";
-import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useProjectLibrary } from "@workbench/hooks/use-project-library";
 import { useConfigStore, useEffectiveConfig } from "@workbench/stores/use-config-store";
 import type { CreateMode } from "@workbench/services/create/logs";
 
@@ -40,8 +41,7 @@ export default function HomePage() {
     const config = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
-    const projects = useCanvasStore((state) => state.projects);
-    const hydrated = useCanvasStore((state) => state.hydrated);
+    const { projects, hydrated, query } = useProjectLibrary();
     const [mode, setMode] = useState<HomeMode>("create");
     const [hoveredMode, setHoveredMode] = useState<HomeMode | null>(null);
     const [type, setType] = useState<CreateMode>("agent");
@@ -78,6 +78,11 @@ export default function HomePage() {
         if (!text || preparing) return;
         setPreparing(true);
         try {
+            if (storage.kind === "cloud") {
+                stageCreateDraft({ type, prompt: text, references, files: [] });
+                navigate("/create?run=1");
+                return;
+            }
             const files = [];
             for (const item of references) {
                 const blob = await readReference(item, pageAbort());
@@ -178,7 +183,7 @@ export default function HomePage() {
                             <ClickSpark><Button type="button" size="sm" onClick={() => navigate("/canvas?mode=new")}><Plus className="size-4" />新建画布</Button></ClickSpark>
                         </div>
                     </div>
-                    {!hydrated ? <div role="status" aria-label="正在读取画布" className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {query.isError ? <Button variant="ghost" onClick={() => void query.refetch()}>读取失败，重新加载画布</Button> : !hydrated ? <div role="status" aria-label="正在读取画布" className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {Array.from({ length: 3 }, (_, index) => <div key={index} className="flex min-h-44 flex-col justify-between rounded-2xl bg-[#f1eee8] p-5 dark:bg-white/5">
                             <div className="space-y-3"><Skeleton className="h-6 w-2/3 rounded-lg" /><Skeleton className="h-4 w-1/2 rounded" /></div>
                             <Skeleton className="mt-8 h-3.5 w-28 rounded" />

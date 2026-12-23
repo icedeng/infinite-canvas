@@ -8,7 +8,7 @@ import { ArchivePublishError, importProjectArchive } from "@workbench/lib/canvas
 import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-card";
 import { AnimatedContent, ClickSpark, FadeContent, Skeleton } from "@workbench/components/ui/react-bits";
-import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useProjectLibrary } from "@workbench/hooks/use-project-library";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
 import { useProjectExport } from "@workbench/hooks/use-project-export";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
@@ -25,8 +25,7 @@ export default function CanvasPage() {
     const inputRef = useRef<HTMLInputElement>(null);
     const autoOpenRef = useRef<ScopeBinding | null>(null);
     const [failedAutoScope, setFailedAutoScope] = useState<ScopeBinding | null>(null);
-    const hydrated = useCanvasStore((state) => state.hydrated);
-    const projects = useCanvasStore((state) => state.projects);
+    const { projects, hydrated, query } = useProjectLibrary();
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
 
@@ -36,9 +35,9 @@ export default function CanvasPage() {
     const createAndEnter = useCallback(async () => {
         if (!scope || scope.signal.aborted) return;
         const query = agentQuery;
-        const id = await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+        const id = await createProject(`无限画布 ${projects.length + 1}`);
         if (id && !scope.signal.aborted) navigate(`/canvas/${id}${query}`);
-    }, [agentQuery, createProject, navigate, scope]);
+    }, [agentQuery, createProject, navigate, projects.length, scope]);
     const importCanvas = async (file?: File) => {
         if (!file || !scope || scope.signal.aborted) return;
         try {
@@ -47,6 +46,7 @@ export default function CanvasPage() {
         } catch (error) {
             if (!scope.signal.aborted) toast.error(error instanceof ArchivePublishError ? error.message : "导入失败，请选择包含完整文件的画布作品包。", workbenchMessageOptions.error);
         } finally {
+            if (query.isEnabled) void query.refetch();
             if (inputRef.current) inputRef.current.value = "";
         }
     };
@@ -58,7 +58,7 @@ export default function CanvasPage() {
         const query = agentQuery;
         void Promise.resolve().then(async () => {
             if (scope.signal.aborted) return;
-            const id = recent ?? await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = recent ?? await createProject(`无限画布 ${projects.length + 1}`);
             if (scope.signal.aborted) return;
             if (id) navigate(`/canvas/${id}${query}`);
             else setFailedAutoScope(scope);
@@ -87,7 +87,7 @@ export default function CanvasPage() {
                                     </Button>
                                 </>
                             ) : null}
-                            {projects.length ? (
+                            {projects.length && !query.hasNextPage ? (
                                 <Button variant="outline" disabled={!hydrated} onClick={() => setDeleteIds(projects.map((project) => project.id))}>
                                     删除全部
                                 </Button>
@@ -104,7 +104,8 @@ export default function CanvasPage() {
                     </header>
                 </FadeContent>
 
-                {!hydrated ? (
+                {query.isError && <Button variant="outline" onClick={() => void query.refetch()}>读取失败，重新加载画布</Button>}
+                {query.isError && !hydrated ? null : !hydrated ? (
                     <section role="status" aria-label="正在加载画布" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                         {Array.from({ length: 6 }, (_, index) => (
                             <div key={index} className="flex min-h-44 flex-col justify-between rounded-2xl bg-[#f1eee8] p-5 dark:bg-white/5">
@@ -139,6 +140,8 @@ export default function CanvasPage() {
                         </Button>
                     </section>
                 )}
+                {query.hasNextPage && <Button className="self-center" variant="outline" disabled={query.isFetchingNextPage}
+                    onClick={() => void query.fetchNextPage()}>加载更多</Button>}
             </div>
 
             <input ref={inputRef} type="file" accept="application/zip,.zip" className="hidden" onChange={(event) => void importCanvas(event.target.files?.[0])} />

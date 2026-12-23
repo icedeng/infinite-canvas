@@ -58,6 +58,7 @@ export default function CreatePage() {
     const sessionParam = searchParams.get("session");
     const promptParam = searchParams.get("prompt");
     const runParam = searchParams.get("run");
+    const fromHome = useRef(false);
     const appliedPrompt = useRef<string | null>(null);
     const [referenceFilesReady, setReferenceFilesReady] = useState(true);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
@@ -107,6 +108,11 @@ export default function CreatePage() {
         const pending = takeCreateDraft();
         if (!pending) return;
         if (pending.type) setType(pending.type);
+        if (pending.prompt) {
+            fromHome.current = true;
+            setPrompt(pending.prompt);
+            setReferences(pending.references ?? []);
+        }
         if (!pending.files.length) return;
         setReferenceFilesReady(false);
         void addReferenceFiles(pending.files, pageAbort()).finally(() => {
@@ -280,10 +286,18 @@ export default function CreatePage() {
 
     const autoRun = useRef(false);
     useEffect(() => {
-        if (!runParam || autoRun.current || !loaded || !agent.ready || !prompt || !referenceFilesReady) return;
+        if (!runParam || autoRun.current || !loaded || !agent.ready || !referenceFilesReady) return;
+        if (!prompt && (storage.kind !== "cloud" || fromHome.current)) return;
         autoRun.current = true;
         const next = new URLSearchParams(searchParams);
         next.delete("run");
+        if (storage.kind === "cloud") {
+            if (!fromHome.current) {
+                setSearchParams(next, { replace: true });
+                return;
+            }
+            next.set("session", activeSessionId);
+        }
         setSearchParams(next, { replace: true });
         generate();
         // 首页发送后直接提交，只执行一次。

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { normalizeMediaFile } from "@workbench/lib/media-source";
 import { imageBlobDimensions, readImageBlob, saveImageBlob } from "@workbench/services/image-storage";
 import type { ReferenceImage } from "@workbench/types/image";
+import { storage } from "@workbench/services/storage/runtime";
 import { registerMediaAsset } from "@workbench/stores/use-asset-store";
 
 export function useReferenceImages(limit?: number, options?: { registerAssets?: boolean }) {
@@ -20,7 +21,11 @@ export function useReferenceImages(limit?: number, options?: { registerAssets?: 
     /** 本地文件写入新键后成为参考图，已有图片沿用原键。 */
     async function saveReferences(inputs: (ReferenceImage | File)[], signal: AbortSignal) {
         const items = await Promise.all(inputs.map(async (input): Promise<ReferenceImage> => {
-            if (!(input instanceof File)) return input;
+            if (!(input instanceof File)) {
+                if (storage.kind !== "cloud" || input.storageKey) return input;
+                const blob = await readReference(input, signal);
+                input = new File([blob], input.name, { type: blob.type || input.type });
+            }
             const { width, height } = await imageBlobDimensions(input, signal);
             signal.throwIfAborted();
             const storageKey = await saveImageBlob(input);

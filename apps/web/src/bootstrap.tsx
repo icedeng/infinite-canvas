@@ -1,16 +1,21 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "@infinite-canvas/workbench/styles/app.css";
-import { RouterProvider } from "react-router-dom";
+import { createBrowserRouter, Outlet, RouterProvider } from "react-router-dom";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
 
 import { initAnalytics } from "@/lib/analytics";
-import { router } from "./router";
+import { workbenchRoutes } from "./router";
+import { AnalyticsTracker } from "@/components/layout/analytics-tracker";
+import UserLayout from "@infinite-canvas/workbench/layouts/user-layout";
 
 import { NavigationContext } from "@infinite-canvas/workbench/constant/navigation-tools";
 import { navigationTools } from "./navigation";
 
+const router = createBrowserRouter([{
+    element: <UserLayout><AnalyticsTracker /><Outlet /></UserLayout>, children: workbenchRoutes,
+}]);
 initAnalytics();
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 
