@@ -8,6 +8,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { network } from "@workbench/services/network/runtime";
+import { platformPrefix } from "@infinite-canvas/shared/wayvia";
 import { exportAppConfig, importAppConfig } from "@workbench/services/config-file";
 import { workspaceConfigWrites } from "@workbench/stores/use-workspace-config-store";
 import { getModelConfigIssue, modelOptionLabel, useConfigStore, channelWrites, loadChannelConfig } from "@workbench/stores/use-config-store";
@@ -90,14 +91,22 @@ function AppConfigPanel() {
     ) : null;
 
     const ready = view?.tabId === activeId && !view.scope.signal.aborted ? view : undefined;
+    const platform = config.channels.filter(channel => channel.id.startsWith(platformPrefix));
     const content = network.kind === "cloud" && location.pathname !== "/channels" && activeId === "builtin:channels"
-        ? <div className="space-y-4 p-6">
+        ? <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+            <h2 className="text-lg font-medium">平台模型</h2>
+            <p className="text-sm text-muted-foreground">在创作或画布的模型列表中直接选用，无需个人密钥。使用量计入当前账号配额。</p>
+            {platform.length ? platform.map(channel =>
+                <div key={channel.id} className="space-y-1 text-sm">
+                    <strong className="font-medium">{channel.name}</strong>
+                    <p className="break-words text-muted-foreground">{channel.groups.flatMap(group => group.models.map(model => model.name)).join("、")}</p>
+                </div>) : <p className="text-sm text-muted-foreground">暂无可用的平台模型。</p>}
             <h2 className="text-lg font-medium">个人渠道与模型</h2>
             <p className="text-sm text-muted-foreground">密钥在独立设置页录入，该页面不加载工作台插件。保存后回到工作台，刷新渠道再继续生成。</p>
             <div className="flex flex-wrap gap-3">
                 <Button asChild><a href="/channels" target="_blank" rel="noopener noreferrer">打开渠道设置</a></Button>
                 <Button variant="outline" onClick={() => void channelWrites.flush().then(() => loadChannelConfig())
-                    .then(() => toast.success("已刷新个人渠道"), () => toast.error("渠道刷新失败，请检查网络后重试"))}>刷新渠道</Button>
+                    .then(() => toast.success("已刷新平台模型与个人渠道"), () => toast.error("渠道刷新失败，请检查网络后重试"))}>刷新渠道</Button>
             </div>
             <a href="/usage" target="_blank" rel="noopener noreferrer" className="inline-block text-sm underline underline-offset-4">查看我的用量与配额</a>
         </div> : ready ? <current.Content signal={ready.scope.signal} /> : null;

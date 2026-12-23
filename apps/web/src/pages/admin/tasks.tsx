@@ -174,8 +174,8 @@ function TaskList() {
             <label className="grid min-w-0 gap-1.5 text-sm">供应商域名
                 <Input name="host" className="h-11" defaultValue={params.get("host") ?? ""} placeholder="完整域名" />
             </label>
-            {Object.entries({ script:cloudScriptLabels,kind: types, status: states }).map(([name, values]) =>
-                <label key={name} className="grid min-w-0 gap-1.5 text-sm">{name === "kind" ? "生成类型" : name==="script" ? "调用协议" : "任务状态"}
+            {Object.entries({ source:{platform:"平台",personal:"个人"},script:cloudScriptLabels,kind: types, status: states }).map(([name, values]) =>
+                <label key={name} className="grid min-w-0 gap-1.5 text-sm">{name === "source" ? "模型来源" : name === "kind" ? "生成类型" : name==="script" ? "调用协议" : "任务状态"}
                     <select name={name} defaultValue={params.get(name) ?? ""} className="h-11 min-w-0 rounded-md border bg-background px-2">
                         <option value="">全部</option>
                         {Object.entries(values).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
@@ -208,7 +208,7 @@ function TaskList() {
                     aria-label={`选择任务 ${row.id}`} checked={selection.includes(row.id)}
                     onChange={event => setSelection(event.target.checked ? [...selection,row.id] : selection.filter(id => id!==row.id))} />}</div>}
                 <a className="grid min-w-0 flex-1 grid-cols-[1fr_auto_auto] items-center gap-3 px-2 py-4 hover:bg-muted/40 md:grid-cols-[1fr_1fr_11rem_6rem_auto]" href={`/admin/tasks/${row.id}${location.search}`}>
-                    <div className="min-w-0"><strong className="block truncate font-medium">{row.username}</strong><span className="text-sm text-muted-foreground">{types[row.kind]} · {row.outputCount} 项结果</span>
+                    <div className="min-w-0"><strong className="block truncate font-medium">{row.username}</strong><span className="text-sm text-muted-foreground">{row.platform ? "平台" : "个人"} · {types[row.kind]} · {row.outputCount} 项结果</span>
                         <p className="truncate text-sm md:hidden">{row.model} · {date(row.createdAt)}</p></div>
                     <div className="hidden min-w-0 md:block"><p className="truncate" title={row.model}>{row.model}</p><p className="truncate text-xs text-muted-foreground" title={row.id}>{row.id}</p></div>
                     <time className="hidden text-sm tabular-nums text-muted-foreground md:block">{date(row.createdAt)}
@@ -253,7 +253,7 @@ function TaskDetail({ id }: { id: string }) {
         {!data ? <p role="status" className="mt-5">{error || "正在读取详情…"}</p> : <>
             <dl className="my-6 grid gap-4 border-y py-6 text-sm sm:grid-cols-2">
                 {Object.entries({
-                    账号: data.username, 类型: types[data.kind], 模型: data.model, 调用方式: data.scriptId,
+                    账号: data.username, 来源: data.platform ? "平台" : "个人", 类型: types[data.kind], 模型: data.model, 调用方式: data.scriptId,
                     状态: states[data.status], 任务ID: data.id, 提交时间: date(data.createdAt),
                     结束时间: data.endedAt ? date(data.endedAt) : "尚未结束", 画布ID: data.projectId ?? "独立创作", 请求ID: data.requestId,
                 }).map(([label, value]) => <div key={label} className="grid grid-cols-[5rem_1fr] gap-2">

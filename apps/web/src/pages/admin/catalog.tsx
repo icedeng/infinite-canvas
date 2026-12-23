@@ -138,7 +138,8 @@ export function CatalogPage({section}:{section:CatalogSection}) {
             <h1 className="text-2xl font-semibold tracking-tight">{labels[section]}</h1>
             <Button disabled={!data || busy} onClick={() => setEdit(newEntry(section))}><Plus />{section==="models" ? "添加模型" : "添加渠道"}</Button>
         </div>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">用户主动选用后，配置归个人所有。下架或调整推荐不会修改已有配置。要禁止新调用，请前往
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">这里提供个人配置建议，用户需要自己的密钥。要为所有用户提供可直接使用的模型，请前往
+            <a href="/admin/platform-models" className="underline underline-offset-4">平台模型</a>。调整推荐不会修改已有配置。要禁止新调用，请前往
             <a href="/admin/policy" className="inline-flex items-center underline underline-offset-4">模型访问策略<ArrowUpRight className="size-4" /></a>。
         </p>
         {data && <>

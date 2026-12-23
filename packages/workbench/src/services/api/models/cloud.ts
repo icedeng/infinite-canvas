@@ -4,7 +4,7 @@ import type { ModelCall } from "@infinite-canvas/shared/model-execution";
 import type { ModelAdapter, ModelRequestOptions } from "./types";
 
 type Request = (path: string, body?: object, signal?: AbortSignal | null) => Promise<Response>;
-type Snapshot = ModelTask & { pollSeconds: number; blocked: boolean };
+type Snapshot = ModelTask & { pollSeconds: number; blocked: boolean; stage: string };
 
 function imageKey(image: { storageKey?: string }) {
     if (!image.storageKey) throw new ModelExecutionError("MODEL_REFERENCE_MISSING");
@@ -23,15 +23,17 @@ function delay(seconds: number, signal?: AbortSignal) {
     });
 }
 
-export function createCloudModels(projectId: string, request: Request, revision: () => number | undefined): ModelAdapter {
+export function createCloudModels(projectId: string, request: Request, revision: (groupId?: string) => number | undefined): ModelAdapter {
     function unknownSubmission(): never {
         throw new ModelExecutionError("MODEL_UNAVAILABLE", "提交结果未知，请在云端任务中核对，避免重复生成");
     }
-    async function submit(path: string, body: object, signal?: AbortSignal | null) {
+    async function submit(path: string, body: { groupId?: string; [key: string]: unknown }, signal?: AbortSignal | null) {
         const { channelWrites } = await import("@workbench/stores/use-config-store");
         await channelWrites.flush();
         signal?.throwIfAborted();
-        const response = await request(path, { ...body, projectId: projectId || null, revision: revision() }, signal).catch(error => {
+        const current = revision(body.groupId);
+        if (current === undefined) throw new ModelExecutionError("MODEL_CONFIG_MISSING", "模型已不可用，请刷新渠道后重新选择");
+        const response = await request(path, { ...body, projectId: projectId || null, revision: current }, signal).catch(error => {
             signal?.throwIfAborted();
             if (path !== "/tasks") throw error;
             unknownSubmission();
@@ -57,7 +59,8 @@ export function createCloudModels(projectId: string, request: Request, revision:
         async wait(id,{ signal,target,resume,onTerminalFailure } = {}) {
             let task = await read(id,signal);
             assertModelTaskTarget(task,id,target);
-            if (resume && task.status === "paused" && !task.blocked) task = await read(id,signal,"resume");
+            // 尚未发给上游的排队任务可能产生费用，只能由用户从任务记录中明确恢复。
+            if (resume && task.status === "paused" && task.stage !== "queued" && !task.blocked) task = await read(id,signal,"resume");
             for (;;) {
                 assertModelTaskTarget(task,id,target);
                 if (task.status === "completed") return task;

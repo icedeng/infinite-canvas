@@ -14,6 +14,8 @@ const actions: Record<string, string> = {
     "staging.preview":"预演暂存清理", "staging.removed":"移除暂存副本", "staging.stopped":"停止暂存清理",
     ops:"设为运维", reviewer:"设为内容审核员", member:"恢复普通用户",
     "channel.pause": "暂停个人渠道", "channel.resume": "恢复个人渠道",
+    "platform.create": "新增平台渠道", "platform.update": "更新平台渠道",
+    "platform.enable": "启用平台渠道", "platform.disable": "停用平台渠道",
     "review.pending": "标记待复核", "review.verified": "核实结果并解除限制", "review.restricted": "限制结果展示",
     "security.update": "更新账号安全策略", "login.limited": "登录尝试受限", "admin.recover": "服务端恢复管理员",
     "plugins.publish": "发布已审核插件",

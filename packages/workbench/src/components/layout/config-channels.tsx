@@ -5,7 +5,7 @@ import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
 import { useEffect, useState } from "react";
 import { channels as adapter } from "@workbench/services/channels/runtime";
-import type { ChannelCatalog } from "@infinite-canvas/shared/wayvia";
+import { platformPrefix, type ChannelCatalog } from "@infinite-canvas/shared/wayvia";
 import { storage } from "@workbench/services/storage/runtime";
 import { toast } from "sonner";
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
@@ -33,14 +33,16 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     },[cloud]);
     const [address, setAddress] = useState<{ id: string; url: string }>();
     const requestedSelection = useConfigStore((state) => state.configSelection);
-    const channels = config.channels;
+    const channels = cloud ? config.channels.filter(channel => !channel.id.startsWith(platformPrefix)) : config.channels;
     const selectedChannel = channels.find((channel) => channel.id === requestedSelection.channelId) ?? channels[0];
     const groupId = selectedChannel?.groups.find((group) => group.id === requestedSelection.groupId)?.id ?? selectedChannel?.groups[0]?.id;
     // 只有当前渠道真正有了模型才切到分组与模型列表；名称、地址、密钥的变化都留在赞助商视图。
     const newChannel = Boolean(selectedChannel && !selectedChannel.groups.some((group) => group.models.length));
     const saveChannels = (next: ModelChannel[]) => {
         if (signal.aborted) return;
-        void updateChannels(next).catch(() => {
+        const platform = cloud ? useConfigStore.getState().config.channels.filter(channel => channel.id.startsWith(platformPrefix)) : [];
+        const personal = cloud ? next.filter(channel => !channel.id.startsWith(platformPrefix)) : next;
+        void updateChannels([...personal, ...platform]).catch(() => {
             if (!signal.aborted) toast.error("渠道尚未保存，请检查连接后重新修改，或刷新后重试。", { ...workbenchMessageOptions.error, id: "channel-save" });
         });
     };

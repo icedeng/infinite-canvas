@@ -9,6 +9,8 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import type { ModelCapability } from "@infinite-canvas/shared/models";
+import { platformPrefix } from "@infinite-canvas/shared/wayvia";
+import { storage } from "@workbench/services/storage/runtime";
 import { findGroupModel, modelOptionLabel, modelOptionName, selectableModelsByCapability, type AiConfig } from "@workbench/stores/use-config-store";
 
 type ModelPickerProps = {
@@ -112,6 +114,7 @@ export function ModelPicker({ id, config, value, onChange, capability, className
                     title={selected ? modelOptionLabel(config, selected) : pickerPlaceholder}
                 >
                     <ModelIcon model={selected} />
+                    {storage.kind === "cloud" && selected && <span className="shrink-0 text-xs text-muted-foreground">{selected.startsWith(platformPrefix) ? "平台" : "个人"}</span>}
                     <span className="min-w-0 flex-1 truncate text-left">{selected ? modelOptionName(selected) : current ? "请先选择模型" : pickerPlaceholder}</span>
                     <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground transition-transform duration-200 ease-out group-data-[state=open]:rotate-180" />
                 </button>
@@ -203,5 +206,8 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
 
 function modelProviderLabel(config: AiConfig, model: string) {
     const found = findGroupModel(config, model);
-    return found ? `${found.channel.name}-${found.group.name}` : "";
+    if (!found) return "";
+    if (storage.kind === "cloud") return found.channel.id.startsWith(platformPrefix)
+        ? `平台 · ${found.channel.name}` : `个人 · ${found.channel.name} / ${found.group.name}`;
+    return `${found.channel.name}-${found.group.name}`;
 }
