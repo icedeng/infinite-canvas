@@ -19,6 +19,7 @@ import { quotas } from "./quotas.js";
 import { site, startSite } from "./site.js";
 import { operations } from "./operations.js";
 import { pluginRoutes } from "./plugins.js";
+import { promptRoutes } from "./prompts/routes.js";
 import { security } from "./security.js";
 
 const app = express();
@@ -62,6 +63,7 @@ app.use("/api/canvas/auth", auth);
 app.use("/api/canvas", quotas);
 app.use("/api/canvas", site);
 app.use("/api/canvas", pluginRoutes);
+app.use("/api/canvas", promptRoutes);
 app.use("/api/canvas/admin/users", users);
 app.use("/api/canvas/admin/operations", operations);
 app.use("/api/canvas/admin/security",security);
@@ -104,7 +106,7 @@ const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 app.use(handleError);
 
-await db.query("SELECT 1 FROM canvas.preferences, canvas.creation_records, canvas.creation_assets, canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
+await db.query("SELECT 1 FROM canvas.prompt_sources, canvas.preferences, canvas.creation_records, canvas.creation_assets, canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
 await db.query("SELECT p.overrides FROM canvas.plugin_data,canvas.plugin_policy p,canvas.plugin_events,canvas.plugin_assets LIMIT 0");

@@ -70,6 +70,7 @@ export const cloudPreferences = z.object({
         generationOptions: z.record(z.array(z.object({ value: z.string(), label: z.string(), enabled: z.boolean() }))),
     }).partial().optional(),
     prompts: z.object({
+        subscriptions: z.record(z.boolean()).optional(),
         sources: z.array(z.object({ id: z.string(), name: z.string(), enabled: z.boolean(), builtIn: z.boolean(),
             url: promptUrl, homepage: z.union([promptUrl, z.literal("")]) }).strict()),
         schedule: z.object({ intervalMinutes: z.number().nonnegative() }).strict(),

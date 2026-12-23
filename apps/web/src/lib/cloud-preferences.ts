@@ -12,6 +12,7 @@ export async function loadAccountPreferences(accountId: string): Promise<Account
     let pending: Promise<void> | undefined;
     return {
         accountId, initial,
+        promptSources: await canvasApi<AccountPreferences["promptSources"]>("/prompt-sources"),
         get saving() { return !!pending; },
         save(patch) {
             const request = (pending ?? Promise.resolve()).catch(() => undefined).then(() => canvasApi<void>("/preferences", patch));

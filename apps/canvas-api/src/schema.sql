@@ -508,3 +508,10 @@ CREATE OR REPLACE VIEW canvas.asset_links AS
     UNION ALL SELECT user_id,asset_id,'plugin',key FROM canvas.plugin_assets
     UNION ALL SELECT user_id,asset_id,'input',task_id::text FROM canvas.media_inputs
     UNION ALL SELECT user_id,asset_id,'output',task_id::text FROM canvas.task_outputs WHERE asset_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS canvas.prompt_sources (
+    id text PRIMARY KEY,
+    source jsonb NOT NULL CHECK (source->>'id'=id),
+    version integer NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS prompt_source_name ON canvas.prompt_sources (lower(source->>'name'));

@@ -32,6 +32,7 @@ export interface StorageAdapter {
     readonly accountPreferences?: {
         accountId: string;
         initial: CloudPreferences;
+        promptSources: import("./prompt-sources.js").PublishedSource[];
         save(patch: CloudPreferences): Promise<void>;
         flush(): Promise<void>;
         readonly saving: boolean;

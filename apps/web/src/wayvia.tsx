@@ -3,7 +3,7 @@ import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import {
-    Activity, Bell, Blocks, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
+    Activity, Bell, Blocks, BookOpen, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
     LogOut, Moon, Network, PanelsTopLeft, Plug, ScrollText, Settings2, ShieldCheck, SlidersHorizontal,
     Sun, Users, Workflow, CircleUserRound, Server,
 } from "lucide-react";
@@ -28,6 +28,7 @@ import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { SiteBrand, SitePage, SiteNotice } from "@/pages/admin/site";
 import { OperationsPage } from "@/pages/admin/operations";
+import { PromptSourcesPage } from "@/pages/admin/prompt-sources";
 import { PluginsPage } from "@/pages/admin/plugins";
 import { SecurityPage } from "@/pages/admin/security";
 import { StandaloneWorks } from "@/pages/projects";
@@ -50,7 +51,7 @@ const sections = [
         ["models","模型目录",Workflow],["policy","模型访问",Settings2],
     ]],
     ["作品与存储", [["inventory","作品与资产",FolderOpen],["storage","对象存储",Database]]],
-    ["工作台与站点", [["site","站点与维护",PanelsTopLeft],["plugins","已审核插件",Blocks]]],
+    ["工作台与站点", [["site","站点与维护",PanelsTopLeft],["prompt-sources","提示词来源",BookOpen],["plugins","已审核插件",Blocks]]],
     ["运行与安全", [["operations","运行与恢复",Activity],["audit","操作审计",ScrollText]]],
 ] as const;
 const section = location.pathname.split("/")[2] || "overview";
@@ -286,6 +287,7 @@ function Wayvia() {
                     : section === "reports" ? <ReportsPage />
                     : section === "site" ? <SitePage />
                     : section === "operations" ? <OperationsPage />
+                    : section === "prompt-sources" ? <PromptSourcesPage />
                     : section === "plugins" ? <PluginsPage />
                     : section === "security" ? <SecurityPage />
                     : section === "quotas" ? <QuotasPage /> : section === "usage" ? <UsagePage username={new URLSearchParams(location.search).get("username") ?? account.username} />

@@ -1,3 +1,4 @@
+import { storage } from "@workbench/services/storage/runtime";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Select, SelectItem, SelectTrigger, SelectValue } from "@infinite-canvas/plugin-sdk/ui/select";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ const STATUS_QUERY_KEY = ["prompt-source-statuses"];
 const intervalLabels: Record<number, string> = { 0: "关闭定时", 30: "每 30 分钟", 60: "每 1 小时", 360: "每 6 小时", 1440: "每 24 小时" };
 
 export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
+    const cloud = !!storage.accountPreferences;
     const queryClient = useQueryClient();
     const sources = usePromptSourceStore((state) => state.sources);
     const schedule = usePromptSourceStore((state) => state.schedule);
@@ -127,18 +129,21 @@ export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
             <div className="mb-4 text-xs text-muted-foreground">开启周期后，页面打开期间会按周期自动拉取所有启用的来源。</div>
 
             <div className="space-y-2">
-                {sources.map((source) => {
+                {cloud && <h3 className="pt-2 text-sm font-semibold">平台提供</h3>}
+                {sources.map((source, index) => {
                     const status = statusQuery.data?.[source.id];
                     const busy = refreshingSources.includes(source);
                     return (
-                        <div key={source.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border px-4 py-3">
+                        <div key={source.id}>
+                        {cloud && !source.builtIn && (!index || sources[index - 1].builtIn) && <h3 className="py-2 text-sm font-semibold">我的来源</h3>}
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border px-4 py-3">
                             <SettingsNetworkSwitch size="sm" aria-label={`启用${source.name}`} checked={source.enabled} onCheckedChange={(checked) => {
                                 if (saveChange(() => toggleSource(source.id, checked), "来源开关未保存，请重试。")) void invalidatePrompts();
                             }} />
                             <div className="min-w-0 flex-[1_1_220px]">
                                 <div className="flex min-w-0 items-center gap-2">
                                     <span className="truncate text-sm font-semibold">{source.name}</span>
-                                    {source.builtIn && <span className="generation-wait-tag shrink-0">内置</span>}
+                                    {source.builtIn && <span className="generation-wait-tag shrink-0">{cloud ? "平台" : "内置"}</span>}
                                 </div>
                                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                                     <a className="max-w-full truncate hover:text-foreground hover:underline" href={source.homepage || source.url} target="_blank" rel="noreferrer">
@@ -162,7 +167,7 @@ export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
                                 {!source.builtIn && <Button type="button" variant="outline" size="xs" onClick={(event) => setEditor({ source, trigger: event.currentTarget, open: true })}><Pencil aria-hidden className="size-3.5" />编辑来源</Button>}
                                 {!source.builtIn && <Button type="button" variant="outline" size="xs" className="prompt-source-delete" onClick={(event) => setDeleting({ source, trigger: event.currentTarget })}><Trash2 aria-hidden className="size-3.5" />删除</Button>}
                             </div>
-                        </div>
+                        </div></div>
                     );
                 })}
             </div>
