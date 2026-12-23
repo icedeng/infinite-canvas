@@ -1,4 +1,4 @@
-import type { ProjectList, ProjectSummary } from "./wayvia.js";
+import type { CloudPreferences, ProjectList, ProjectSummary } from "./wayvia.js";
 import type { StorageMode } from "./runtime.js";
 import type { CanvasDocument, CanvasWebVideoTask, PluginStandaloneWork } from "./canvas/schema/canvas.js";
 import type { ChatSyncRecord, ProjectDeletion, StorageRecord, WorkSyncRecord } from "./storage-data.js";
@@ -29,6 +29,13 @@ export interface StorageCollection {
  */
 export interface StorageAdapter {
     readonly kind: StorageMode;
+    readonly accountPreferences?: {
+        accountId: string;
+        initial: CloudPreferences;
+        save(patch: CloudPreferences): Promise<void>;
+        flush(): Promise<void>;
+        readonly saving: boolean;
+    };
     readonly state: StorageCollection;
     /** 仅 Web 宿主保存原渠道凭据的摘要；普通项目文档与插件均不携带它。 */
     canvasVideoConnection?(task: CanvasWebVideoTask, identity: string, originalFingerprint?: string): Promise<string | null>;

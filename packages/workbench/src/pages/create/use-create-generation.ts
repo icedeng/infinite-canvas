@@ -129,7 +129,8 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                     if (log.tasks && signal.aborted) return;
                     const text = error instanceof ModelExecutionError ? error.message : "图片生成未完成，请检查生成设置后重试。";
                     if (log.tasks && error instanceof ModelExecutionError && ["MODEL_UNAVAILABLE", "MODEL_TASK_PAUSED"].includes(error.code)) {
-                        records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: text }, current.durationMs) : current);
+                        if (storage.kind === "cloud") toast.error(text, workbenchMessageOptions.error);
+                        else records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: text }, current.durationMs) : current);
                         return;
                     }
                     outcome = { error: text };
@@ -148,7 +149,8 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                     }).catch((error) => console.error("[assets] register generated image", error));
                 } catch (error) {
                     console.error("[create] save image result", error);
-                    records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: "生成结果尚未保存，请重新生成。" }, durationMs) : current);
+                    if (storage.kind === "cloud") toast.error("生成结果尚未保存，请在云端任务中核对后重新打开创作页。", workbenchMessageOptions.error);
+                    else records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: "生成结果尚未保存，请重新生成。" }, durationMs) : current);
                 }
             }));
             if (signal.aborted) return;

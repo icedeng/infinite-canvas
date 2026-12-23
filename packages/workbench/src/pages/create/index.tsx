@@ -54,8 +54,11 @@ export default function CreatePage() {
     const [type, setType] = useState<CreateMode>("agent");
     const [prompt, setPrompt] = useState("");
     const [loaded, setLoaded] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [searchParams, setSearchParams] = useSearchParams();
-    const sessionParam = searchParams.get("session");
+    const requestedSession = searchParams.get("session");
+    const sessionParam = storage.kind === "cloud" && requestedSession && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestedSession) ? null : requestedSession;
     const promptParam = searchParams.get("prompt");
     const runParam = searchParams.get("run");
     const fromHome = useRef(false);
@@ -154,11 +157,12 @@ export default function CreatePage() {
         }).catch((error) => {
             if (controller.signal.aborted) return;
             console.error("[create] read records", error);
+            if (storage.kind === "cloud") return setLoadFailed(true);
             toast.error("暂时无法读取创作记录。", workbenchMessageOptions.error);
             setLoaded(true);
         });
         return () => controller.abort();
-    }, []);
+    }, [attempt]);
 
     useEffect(() => {
         if (!promptParam) { appliedPrompt.current = null; return; }
@@ -273,6 +277,10 @@ export default function CreatePage() {
 
     const generate = () => {
         if (!prompt || running) return;
+        if (storage.kind === "cloud" && (!loaded || !agent.ready)) {
+            toast.error("创作记录尚未就绪，请稍后重试或刷新页面。", workbenchMessageOptions.error);
+            return;
+        }
         if (type === "agent") {
             touched.current = true;
             const text = prompt;
@@ -285,6 +293,15 @@ export default function CreatePage() {
     };
 
     const autoRun = useRef(false);
+    function retryLoad() {
+        // 重试只读取历史，保留草稿供用户手动发送。
+        fromHome.current = false;
+        if (agent.loadFailed) agent.retryLoad();
+        if (loadFailed) {
+            setLoadFailed(false);
+            setAttempt(value => value + 1);
+        }
+    }
     useEffect(() => {
         if (!runParam || autoRun.current || !loaded || !agent.ready || !referenceFilesReady) return;
         if (!prompt && (storage.kind !== "cloud" || fromHome.current)) return;
@@ -489,6 +506,10 @@ export default function CreatePage() {
     return (
         <main className="flex h-full min-w-0 overflow-hidden bg-background text-foreground">
             <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)]">
+                {(loadFailed || agent.loadFailed) && <div role="alert" className="flex items-center justify-center gap-2 bg-background p-2 text-sm">
+                    无法读取云端创作记录，草稿已保留。
+                    <Button type="button" variant="outline" size="sm" onClick={retryLoad}>重新读取</Button>
+                </div>}
                 {blank ? <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10">
                     <Button type="button" variant="ghost" size="sm" className="absolute right-4 top-4 lg:hidden" onClick={() => setHistoryOpen(true)}><History data-icon="inline-start" />创作记录</Button>
                     <h2 className="text-balance text-center text-3xl font-semibold tracking-tight sm:text-[38px]">{greeting()}，今天想要创作什么？</h2>

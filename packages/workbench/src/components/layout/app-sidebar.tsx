@@ -23,7 +23,8 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
     const { search } = useLocation();
     const sessions = useCreateSessionStore((state) => state.sessions);
     const hydrated = useCreateSessionStore((state) => state.hydrated);
-    const { projects, hydrated: projectsHydrated } = useProjectLibrary();
+    const sessionError = useCreateSessionStore((state) => state.loadError);
+    const { projects, hydrated: projectsHydrated, query } = useProjectLibrary();
     const activeSession = new URLSearchParams(search).get("session");
     const navigate = useNavigate();
     const renameSession = useCreateSessionStore((state) => state.renameSession);
@@ -129,7 +130,8 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
         <div className={cn("thin-scrollbar mt-1 min-h-0 w-[220px] flex-1 overflow-y-auto px-2 pb-3 transition-opacity", collapsed ? "invisible pointer-events-none opacity-0" : "visible opacity-100 duration-150 delay-100")}
             inert={collapsed} aria-hidden={collapsed || undefined}>
             <Section title="创作对话" allTo="/create/history" createTo="/create" createLabel="进入创作">
-                {!hydrated ? <SidebarListSkeleton /> : sessions.length ? <LayoutGroup id="sidebar-sessions">
+                {sessionError && <Button size="sm" variant="ghost" onClick={() => void useCreateSessionStore.getState().load()}>重新加载对话</Button>}
+                {sessionError && !sessions.length ? null : !hydrated ? <SidebarListSkeleton /> : sessions.length ? <LayoutGroup id="sidebar-sessions">
                     <div className="space-y-0.5" onMouseLeave={() => setHoveredSession(null)}>
                         {sessions.slice(0, RECENT_LIMIT).map((session) => {
                             const active = session.id === activeSession;
@@ -167,7 +169,8 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
                 </LayoutGroup> : <Empty>暂无对话</Empty>}
             </Section>
             <Section title="画布历史" allTo="/canvas" createTo="/canvas?mode=new" createLabel="新建画布">
-                {!projectsHydrated ? <SidebarListSkeleton /> : projects.length ? <LayoutGroup id="sidebar-projects">
+                {query.isError && <Button size="sm" variant="ghost" onClick={() => void query.refetch()}>重新加载画布</Button>}
+                {query.isError && !projectsHydrated ? null : !projectsHydrated ? <SidebarListSkeleton /> : projects.length ? <LayoutGroup id="sidebar-projects">
                     <div className="space-y-0.5" onMouseLeave={() => setHoveredProject(null)}>
                         {projects.slice(0, RECENT_LIMIT).map((project) => <Link key={project.id} to={`/canvas/${encodeURIComponent(project.id)}`}
                             onMouseEnter={() => setHoveredProject(project.id)}

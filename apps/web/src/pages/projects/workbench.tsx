@@ -30,11 +30,14 @@ function CloudLayout() {
         const { pathname, search, hash } = blocker.location;
         void (async () => {
             if (projectId) await stopAgentMessage([projectId]);
-            await Promise.all([useCanvasStore.getState().flush(), channelWrites.flush(), flushAssetWrites(),
+            await Promise.all([useCanvasStore.getState().flush(), channelWrites.flush(), flushAssetWrites(), storage.accountPreferences?.flush(),
                 projectId && useAgentChatStore.getState().flush(projectId)]);
             const destination = new URL(pathname + search + hash, location.origin);
             if (destination.origin !== location.origin) throw new Error("跨站跳转");
-            location.assign(destination.href);
+            // 后退时跳过自动新建入口，避免重复创建空画布。
+            const mode = new URLSearchParams(location.search).get("mode");
+            if (location.pathname === "/canvas" && (mode === "new" || mode === "recent")) location.replace(destination.href);
+            else location.assign(destination.href);
         })().catch(() => {
             blocker.reset();
             toast.error("修改尚未保存，请检查网络后重试");

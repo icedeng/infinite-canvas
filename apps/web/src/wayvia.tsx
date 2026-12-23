@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
-import { siteLinks, type SiteStatus, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { cloudPreferences, siteLinks, type SiteStatus, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
 import "@infinite-canvas/workbench/styles/app.css";
 import { bindAccount, CanvasApiError, canvasApi, canvasRequest, errorMessage } from "@/lib/canvas-api";
 import { AccountForm } from "@/pages/auth";
@@ -150,7 +150,8 @@ function Wayvia() {
                 const { cloudChannels, channelRevision } = await import("@/lib/cloud-channels");
                 const { createCloudModels } = await import("@infinite-canvas/workbench/services/api/models/cloud");
                 const plugins = workspace || workPage ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
-                await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
+                const preferences = cloudPreferences.parse(await canvasApi("/preferences"));
+                await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError, preferences), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
                 if (plugins) {
                     const { refreshPlugins } = await import("@workbench/lib/plugins/manager");
                     await refreshPlugins().catch(() => setPluginError("无法读取插件清单，暂时仅使用内置功能"));

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { storage } from "@workbench/services/storage/runtime";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cloneNodeForCopy } from "@workbench/lib/canvas/node-copy";
 import { serializeCanvasDocument } from "@infinite-canvas/shared/storage-data";
@@ -16,7 +17,7 @@ export function CloudEditor({ projectId, error, children }: { projectId: string;
     useEffect(() => {
         const beforeUnload = (event: BeforeUnloadEvent) => {
             const state = useCanvasStore.getState().saveStatus[projectId];
-            if (channelWrites.saving || (state && state !== "saved")) {
+            if (storage.accountPreferences?.saving || channelWrites.saving || (state && state !== "saved")) {
                 event.preventDefault();
                 event.returnValue = "";
             }

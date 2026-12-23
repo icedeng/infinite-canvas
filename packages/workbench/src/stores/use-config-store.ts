@@ -1,3 +1,4 @@
+import { cloudPreferences } from "@infinite-canvas/shared/wayvia";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { useMemo } from "react";
 import { create } from "zustand";
@@ -181,6 +182,9 @@ export const useConfigStore = create<ConfigStore>()(persist(
             set((state) => ({ config: { ...state.config, [key]: value } }));
             if (storage.kind === "cloud" && ["textModel", "imageModel", "audioModel", "videoModel"].includes(key)) {
                 void channelWrites.save(useConfigStore.getState().config.channels).catch(() => toast.error("默认模型尚未保存，请检查渠道设置"));
+            } else if (storage.accountPreferences) {
+                const generation = cloudPreferences.shape.generation.parse(useConfigStore.getState().config);
+                void storage.accountPreferences.save({ generation }).catch(() => toast.error("生成偏好尚未保存，请检查网络"));
             }
         },
         isAiConfigReady: (config, model) => !getModelConfigIssue(config, model),
@@ -195,7 +199,11 @@ export const useConfigStore = create<ConfigStore>()(persist(
         } : localStorage),
         version: 3,
         partialize: (state) => ({ config: { ...state.config, channels: [], models: [], apiKey: "", baseUrl: "" } }),
-        merge: (persisted, current) => ({ ...current, config: { ...defaultConfig, ...(persisted as Pick<ConfigStore, "config"> | undefined)?.config, channels: [], models: [] } }),
+        merge: (persisted, current) => {
+            const saved = storage.accountPreferences?.initial.generation ?? (persisted as Pick<ConfigStore, "config"> | undefined)?.config;
+            return { ...current, config: { ...defaultConfig, ...saved, channels: [], models: [],
+                generationOptions: normalizeGenerationOptions(saved?.generationOptions) } };
+        },
     },
 ));
 

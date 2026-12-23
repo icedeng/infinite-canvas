@@ -1,5 +1,7 @@
 import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { toast } from "sonner";
+import { storage } from "@workbench/services/storage/runtime";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 
 import { DEFAULT_PROMPT_SOURCES, createPromptSource, type PromptSource } from "@workbench/services/api/prompt-source-presets";
@@ -30,7 +32,11 @@ type PromptSourceStore = {
 };
 
 type PromptSourceConfig = Pick<PromptSourceStore, "sources" | "schedule">;
-const preferences = createJSONStorage<PromptSourceConfig>(() => localStorage);
+const account = storage?.accountPreferences;
+const preferences = createJSONStorage<PromptSourceConfig>(() => account ? {
+    getItem: () => account.initial.prompts ? JSON.stringify({ state: account.initial.prompts, version: 0 }) : null,
+    setItem: () => undefined, removeItem: () => undefined,
+} : localStorage);
 
 const createPromptSourceState: StateCreator<PromptSourceStore, [], [["zustand/persist", PromptSourceConfig]]> = (publish, get, api) => {
     const save = (change: Partial<PromptSourceConfig>) => {
@@ -38,7 +44,12 @@ const createPromptSourceState: StateCreator<PromptSourceStore, [], [["zustand/pe
         const state = { sources: change.sources ?? sources, schedule: change.schedule ?? schedule };
         try {
             if (!preferences) throw new StorageError("STORAGE_UNAVAILABLE");
-            preferences.setItem(PROMPT_SOURCE_STORE_KEY, { state, version: 0 });
+            if (account) {
+                if (change.sources || state.schedule.intervalMinutes !== schedule.intervalMinutes) {
+                    const prompts = { sources: state.sources, schedule: { intervalMinutes: state.schedule.intervalMinutes } };
+                    void account.save({ prompts }).catch(() => toast.error("提示词来源尚未保存，请检查网络"));
+                }
+            } else preferences.setItem(PROMPT_SOURCE_STORE_KEY, { state, version: 0 });
         } catch (error) {
             console.error("[settings] save prompt sources", error);
             throw new StorageError("STORAGE_UNAVAILABLE");

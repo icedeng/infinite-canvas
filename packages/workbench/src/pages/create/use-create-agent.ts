@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { storage } from "@workbench/services/storage/runtime";
 import { nanoid } from "nanoid";
 import { channelWrites, getModelConfigIssue, resolveModelRequestConfig, type AiConfig } from "@workbench/stores/use-config-store";
 import { callScriptsReady } from "@workbench/stores/use-call-script-store";
@@ -40,6 +42,8 @@ export function useCreateAgent({ config, openConfigDialog }: {
 }) {
     const [threads, setThreads] = useState<CreateAgentThread[]>([]);
     const [ready, setReady] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [runningSession, setRunningSession] = useState<string | null>(null);
     const [compacting, setCompacting] = useState(false);
     const threadsRef = useRef<CreateAgentThread[]>([]);
@@ -56,10 +60,11 @@ export function useCreateAgent({ config, openConfigDialog }: {
         }).catch((error) => {
             if (controller.signal.aborted) return;
             console.error("[create-agent] read threads", error);
+            if (storage.kind === "cloud") return setLoadFailed(true);
             setReady(true);
         });
         return () => controller.abort();
-    }, []);
+    }, [attempt]);
 
     useEffect(() => () => runRef.current?.abort(), []);
 
@@ -67,7 +72,9 @@ export function useCreateAgent({ config, openConfigDialog }: {
         if (removedRef.current.has(thread.id)) return;
         threadsRef.current = [thread, ...threadsRef.current.filter((item) => item.id !== thread.id)];
         setThreads(threadsRef.current);
-        if (persist) void saveAgentThread(thread).catch((error) => console.error("[create-agent] save thread", error));
+        if (persist) void saveAgentThread(thread).catch(() => {
+            if (!removedRef.current.has(thread.id)) toast.error("对话尚未保存，请检查网络后重试");
+        });
     }, []);
 
     const patchItem = useCallback((sessionId: string, itemId: string, updater: (item: CreateAgentItem) => CreateAgentItem) => {
@@ -100,7 +107,8 @@ export function useCreateAgent({ config, openConfigDialog }: {
             latest = { ...latest, items: nextItems, messages: nextMessages, updatedAt: Date.now() };
             commit(latest, false);
         };
-        commit(thread, true);
+        const cloud = storage.kind === "cloud";
+        commit(thread, !cloud);
 
         const controller = new AbortController();
         runRef.current = controller;
@@ -110,6 +118,13 @@ export function useCreateAgent({ config, openConfigDialog }: {
         let assistantId = "";
         let pendingReasoning = "";
         try {
+            if (cloud) {
+                try { await saveAgentThread(thread); }
+                catch {
+                    commit({ ...thread, items: [...items, { id: nanoid(), role: "error", text: "对话尚未保存，未请求模型。请检查网络后重试。", createdAt: Date.now() }] }, false);
+                    return;
+                }
+            }
             await Promise.all([callScriptsReady, channelWrites.flush()]);
             signal.throwIfAborted();
             if (getModelConfigIssue(config, config.textModel)) {
@@ -231,5 +246,9 @@ export function useCreateAgent({ config, openConfigDialog }: {
         if (runningSession === sessionId) runRef.current?.abort();
     }, [runningSession]);
 
-    return { threads, ready, runningSession, compacting, send, continueGeneration, stop, remove, patchItem };
+    function retryLoad() {
+        setLoadFailed(false);
+        setAttempt(value => value + 1);
+    }
+    return { threads, ready, loadFailed, retryLoad, runningSession, compacting, send, continueGeneration, stop, remove, patchItem };
 }

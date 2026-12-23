@@ -196,6 +196,10 @@ CREATE TABLE IF NOT EXISTS canvas.generation_tasks (
     FOREIGN KEY (user_id,project_id) REFERENCES canvas.projects(user_id,project_id)
 );
 ALTER TABLE canvas.generation_tasks ALTER COLUMN project_id DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS canvas.preferences (
+    user_id uuid PRIMARY KEY REFERENCES canvas.users,
+    settings jsonb NOT NULL
+);
 CREATE TABLE IF NOT EXISTS canvas.creation_records (
     user_id uuid NOT NULL REFERENCES canvas.users,
     kind text NOT NULL CHECK (kind IN ('agent','image','audio','video')),

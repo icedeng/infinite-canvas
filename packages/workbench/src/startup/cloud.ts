@@ -20,7 +20,6 @@ export async function startCloud(storage: StorageAdapter, channels: ChannelAdapt
     initializeWorkspaceConfig({ load: async () => null, save: unavailable, update: unavailable });
     initializeNetwork({ kind: "cloud", url: url => url });
     initializeChannels(channels);
-    initializeModels(models);
     initializePlugins({
         list: async () => [], config: unavailable, index: unavailable, configure: unavailable,
         install: unavailable, inspectPackage: unavailable, installPackage: unavailable,
@@ -29,4 +28,5 @@ export async function startCloud(storage: StorageAdapter, channels: ChannelAdapt
     });
     const { loadChannelConfig } = await import("../stores/use-config-store");
     await loadChannelConfig();
+    initializeModels(plugins ? (await import("../services/api/models/observe")).observeModels(models) : models);
 }

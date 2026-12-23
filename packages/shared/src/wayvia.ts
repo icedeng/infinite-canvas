@@ -45,6 +45,25 @@ export type ChannelCatalog = {
     templates:Omit<ChannelTemplate,"groups"|"enabled"|"order">[];
     models:(Omit<CatalogModel,"groups"|"enabled"|"order"|"disabledNote"> & { disabled:string | null })[];
 };
+// 生成偏好与渠道凭据分开。仅持久化可在工作台编辑的非凭据字段。
+const promptUrl = z.string().url().regex(/^https?:\/\//i);
+export const cloudPreferences = z.object({
+    generation: z.object({
+        audioVoice: z.string(), audioFormat: z.string(), audioSpeed: z.string(), audioInstructions: z.string(),
+        videoSize: z.string(), videoSeconds: z.string(), vquality: z.string(), videoGenerateAudio: z.string(),
+        videoWatermark: z.string(), videoMode: z.string(), systemPrompt: z.string(),
+        reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]),
+        quality: z.string(), size: z.string(), background: z.string(), count: z.string(), canvasImageCount: z.string(),
+        autoFocusOnSelect: z.boolean(), generateImageThumbnails: z.boolean(),
+        generationOptions: z.record(z.array(z.object({ value: z.string(), label: z.string(), enabled: z.boolean() }))),
+    }).partial().optional(),
+    prompts: z.object({
+        sources: z.array(z.object({ id: z.string(), name: z.string(), enabled: z.boolean(), builtIn: z.boolean(),
+            url: promptUrl, homepage: z.union([promptUrl, z.literal("")]) }).strict()),
+        schedule: z.object({ intervalMinutes: z.number().nonnegative() }).strict(),
+    }).strict().optional(),
+});
+export type CloudPreferences = z.infer<typeof cloudPreferences>;
 export const channelDefaults = z.object({
     textModel: z.string(), imageModel: z.string(), videoModel: z.string(), audioModel: z.string(),
 }).partial().strict();

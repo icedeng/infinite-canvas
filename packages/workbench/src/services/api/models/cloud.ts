@@ -24,19 +24,30 @@ function delay(seconds: number, signal?: AbortSignal) {
 }
 
 export function createCloudModels(projectId: string, request: Request, revision: () => number | undefined): ModelAdapter {
+    function unknownSubmission(): never {
+        throw new ModelExecutionError("MODEL_UNAVAILABLE", "提交结果未知，请在云端任务中核对，避免重复生成");
+    }
     async function submit(path: string, body: object, signal?: AbortSignal | null) {
         const { channelWrites } = await import("@workbench/stores/use-config-store");
         await channelWrites.flush();
         signal?.throwIfAborted();
-        const response = await request(path, { ...body, projectId: projectId || null, revision: revision() }, signal);
+        const response = await request(path, { ...body, projectId: projectId || null, revision: revision() }, signal).catch(error => {
+            signal?.throwIfAborted();
+            if (path !== "/tasks") throw error;
+            unknownSubmission();
+        });
         if (!response.ok) {
             const result = await response.json().catch(() => null);
+            if (path === "/tasks" && (response.status >= 500 || !result)) unknownSubmission();
             throw new ModelExecutionError("MODEL_FAILED", result?.error ?? `请求失败（HTTP ${response.status}）`);
         }
         return response;
     }
     async function read(id: string, signal?: AbortSignal, action?: "resume" | "cancel"): Promise<Snapshot> {
-        const response = await request(`/tasks/${encodeURIComponent(id)}${action ? `/${action}` : ""}`,action ? {} : undefined,signal);
+        const response = await request(`/tasks/${encodeURIComponent(id)}${action ? `/${action}` : ""}`,action ? {} : undefined,signal).catch(() => {
+            signal?.throwIfAborted();
+            throw new ModelExecutionError("MODEL_UNAVAILABLE", "暂时无法读取云端任务，请稍后重新打开");
+        });
         const data = await response.json().catch(() => null);
         if (!response.ok || !data) throw new ModelExecutionError(response.status === 404 ? "MODEL_TASK_MISSING" : "MODEL_UNAVAILABLE", data?.error ?? "无法读取云端任务，请稍后重新打开画布");
         return data;
@@ -73,11 +84,12 @@ export function createCloudModels(projectId: string, request: Request, revision:
         // 提交已开始时保留回执，停止操作等到受理结果后再取消。
         const receipt = submit("/tasks",{ kind,groupId,model,scriptId,taskId,target,...input })
             .then(async response => {
-                const task = await response.json() as Snapshot;
+                const task = await response.json().catch(unknownSubmission) as Snapshot;
+                if (!task) unknownSubmission();
                 assertModelTaskTarget(task,taskId,target);
                 return task;
             }).catch(error => {
-                if (error instanceof ModelExecutionError) options.onTerminal?.();
+                if (error instanceof ModelExecutionError && error.code !== "MODEL_UNAVAILABLE") options.onTerminal?.();
                 throw error;
             });
         options.onTaskSubmission?.(receipt);

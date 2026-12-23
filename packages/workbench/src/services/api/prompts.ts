@@ -1,3 +1,4 @@
+import { storage } from "@workbench/services/storage/runtime";
 import { appDatabase } from "@workbench/utils/indexed-db";
 import localforage from "localforage";
 
@@ -49,6 +50,7 @@ type SourceCache = PromptSourceStatus & {
 const cacheTtlMs = 1000 * 60 * 60;
 const refreshFailure = "提示词来源更新失败，请检查来源地址后重试。";
 const promptCacheStore = localforage.createInstance({ name: appDatabase, storeName: "prompt_cache" });
+const memoryCache = new Map<string, SourceCache>();
 const loadingSources = new Map<PromptSource, Promise<PromptSourceRefreshResult | null>>();
 let refreshQueue = Promise.resolve();
 
@@ -57,7 +59,8 @@ function enabledSources() {
 }
 
 function cacheKey(sourceId: string) {
-    return `prompt-source:${sourceId}`;
+    const accountId = storage.accountPreferences?.accountId;
+    return accountId ? `wayvia:${accountId}:prompt-source:${sourceId}` : `prompt-source:${sourceId}`;
 }
 
 function sourceSignature(source: PromptSource) {
@@ -76,7 +79,8 @@ function withSourceMeta(source: PromptSource, items: RawPrompt[]): Prompt[] {
 }
 
 async function readSourceCache(source: PromptSource) {
-    const cache = await promptCacheStore.getItem<SourceCache>(cacheKey(source.id));
+    const key = cacheKey(source.id);
+    const cache = memoryCache.get(key) ?? await promptCacheStore.getItem<SourceCache>(key).catch(() => null);
     return cache?.signature === sourceSignature(source) ? cache : null;
 }
 
@@ -107,7 +111,14 @@ async function refreshSourceRecord(source: PromptSource): Promise<PromptSourceRe
         }
         if (request.signal.aborted) return null;
         const cache: SourceCache = { sourceId: source.id, items, count: items.length, lastSuccessAt, fetchedAt, lastError, signature: sourceSignature(source) };
-        await promptCacheStore.setItem(cacheKey(source.id), cache);
+        const key = cacheKey(source.id);
+        try {
+            await promptCacheStore.setItem(key, cache);
+            memoryCache.delete(key);
+        } catch {
+            // 缓存不可写时只在当前页面复用可重新拉取的来源内容。
+            memoryCache.set(key, cache);
+        }
         return request.signal.aborted ? null : { sourceId: source.id, sourceName: source.name, count: items.length, lastSuccessAt, lastError, success: !lastError };
     } finally {
         unsubscribe();

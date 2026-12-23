@@ -22,6 +22,8 @@ pnpm --filter @infinite-canvas/canvas-api init-admin 你的管理员登录名
 pnpm --filter @infinite-canvas/canvas-api start
 ```
 
+工作台使用 `canvas.preferences` 分账号保存生成偏好和提示词来源，运行角色需要查询、插入与更新权限。主题和视口按设备保留，公开提示词内容按账号在设备上缓存。
+
 独立创作需要 `wayvia-creation-1`，运行角色需要 `creation_records` 的查询、插入和更新权限，以及 `creation_assets` 的查询、插入和删除权限。`/creation/:kind` 按当前账号读写对话、图片、视频和音频记录。独立任务的 `project_id` 为空，媒体任务绑定到已保存的记录和任务编号。删除对话不撤销已受理的任务，管理审计和个人生成历史仍保留任务与输出。
 
 初始化命令创建 `canvas` schema 和所需表、字段、索引，不删除旧库。为运行账号授予 schema 的 USAGE、业务表的 SELECT/INSERT/UPDATE/DELETE、审计表的 SELECT/INSERT 和必要的序列权限。已有管理员时 `init-admin` 拒绝重复执行。数据库连接、初始化或权限失败时先排查配置，不能通过删库重置。

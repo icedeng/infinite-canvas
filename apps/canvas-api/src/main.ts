@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { db } from "./db.js";
 import { ApiError } from "./session.js";
 import { users } from "./users.js";
+import { preferences } from "./preferences.js";
 import { creation } from "./creation.js";
 import { projects } from "./projects.js";
 import { library } from "./library.js";
@@ -31,6 +32,7 @@ app.use((req, res, next) => {
     }
     next();
 });
+app.use("/api/canvas/preferences", express.json({ limit: config.CANVAS_PROJECT_BYTES }), preferences);
 app.use("/api/canvas/creation", express.json({ limit: config.CANVAS_PROJECT_BYTES }), creation);
 app.use("/api/canvas/projects", express.json({ limit: config.CANVAS_PROJECT_BYTES }), projects);
 app.use("/api/canvas/works", express.json({ limit: config.CANVAS_PROJECT_BYTES }), works);
@@ -98,7 +100,7 @@ const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 app.use(handleError);
 
-await db.query("SELECT 1 FROM canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
+await db.query("SELECT 1 FROM canvas.preferences, canvas.creation_records, canvas.creation_assets, canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
 await db.query("SELECT p.overrides FROM canvas.plugin_data,canvas.plugin_policy p,canvas.plugin_events,canvas.plugin_assets LIMIT 0");
