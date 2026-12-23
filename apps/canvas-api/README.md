@@ -96,7 +96,7 @@ pnpm --filter @infinite-canvas/canvas-api start
 | `CANVAS_MAX_UPLOAD_BYTES` | 单文件允许字节数，显式设置正整数。超出时拒绝签发。当前只支持单次 PUT 和条件复制，按供应商两项能力中较小者设置 |
 
 1. 新建私有桶，给服务身份授权专用前缀内的读、写、条件复制和删除。桶 CORS 只允许站点源的 PUT、GET、HEAD 及所需的 Content-Type 和 Range 请求头。签名 URL 含临时授权信息，不记录到日志。
-2. 在 `/admin/storage` 新增配置。验证会写入 `checks/`，并分别核对服务端读写、浏览器上传和浏览器读取。通过后才可启用。启用同目标的新版本将同步更新同一位置的历史凭据，切换桶时需保留旧桶读取权限。
+2. 在 `/admin/storage` 新增配置。验证会在 `generated/` 用随机路径写入一张小图，核对元数据、同名写入被拒绝及清理，再通过 `checks/` 验证服务端读写、浏览器上传和浏览器读取。通过后才可启用。阿里云官方 `oss-*.aliyuncs.com` 和 `s3.oss-*.aliyuncs.com` 使用 `x-oss-forbid-overwrite`，需使用未开启过版本控制的桶。其他端点使用 `If-None-Match: *`。启用同目标的新版本将同步更新同一位置的历史凭据，切换桶时需保留旧桶读取权限。
 3. `/assets/uploads` 返回暂存上传授权。客户端上传后调用 `/assets/:id/complete`，确认实际类型、大小和条件复制成功后才能通过 `/assets/read-urls` 读取。以上路径均位于 `/api/canvas` 下。`staging/` 和 `checks/` 可能残留中断的临时文件，尚未自动清理。不要对正式 `assets/` 配置临时文件清理规则。
 
 ## 云端画布
