@@ -1,3 +1,5 @@
+import { sourceData } from "./adapters.js";
+import { ZodError } from "zod";
 import { get } from "node:https";
 import { text } from "node:stream/consumers";
 import { once } from "node:events";
@@ -28,9 +30,9 @@ function publicLink(value?: string) {
     try { modelBase(url.origin); return url.href; } catch { return ""; }
 }
 
-export async function readSource(source: PlatformSource, signal: AbortSignal) {
+export async function readSource(source: PlatformSource, signal: AbortSignal, preview = false) {
     try {
-        const data: unknown = JSON.parse(await download(new URL(source.url), signal));
+        const data = await sourceData(source, signal, download, preview);
         if (!Array.isArray(data)) throw new ApiError(422, "标准来源必须返回 JSON 数组");
         const items = parseJsonSource(data, source);
         if (!items.length) throw new ApiError(422, "没有可用提示词，请检查数据格式和标题、正文");
@@ -38,6 +40,7 @@ export async function readSource(source: PlatformSource, signal: AbortSignal) {
             referenceImageUrls: item.referenceImageUrls.map(publicLink).filter(Boolean), sourceUrl: publicLink(item.sourceUrl) }));
     } catch (error) {
         if (error instanceof ApiError) throw error;
+        if (error instanceof ZodError) throw new ApiError(422, "数据结构与所选解析方式不匹配");
         if (error instanceof SyntaxError) throw new ApiError(422, "来源未返回有效 JSON");
         throw new ApiError(502, "无法读取来源，请检查公网连接与解析格式");
     }

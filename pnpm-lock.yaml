@@ -230,6 +230,12 @@ importers:
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
+      marked:
+        specifier: 18.1.0
+        version: 18.1.0
+      parse5:
+        specifier: 7.3.0
+        version: 7.3.0
       pg:
         specifier: ^8.16.3
         version: 8.23.1

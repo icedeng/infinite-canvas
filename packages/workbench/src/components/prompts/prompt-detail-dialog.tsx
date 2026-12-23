@@ -64,6 +64,11 @@ export function PromptDetailDialog({ prompt: selected, onClose, onCopy, onSaveAs
                             <div className="flex flex-wrap gap-1.5">
                                 {prompt.tags.map((tag) => <span key={tag} className="prompt-detail-tag">{tag}</span>)}
                             </div>
+                            <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                {prompt.author && <span>{prompt.author}</span>}
+                                {/^https?:\/\//i.test(prompt.githubUrl) && <a className="underline" href={prompt.githubUrl} target="_blank" rel="noreferrer">{prompt.category} · 原始出处</a>}
+                                {prompt.license === "CC BY 4.0" ? <a className="underline" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0 · 已整理格式</a> : prompt.license}
+                            </div>
                             {prompt.description && <p className="mt-4 text-sm leading-6 text-stone-500 dark:text-stone-400">{prompt.description}</p>}
                             {prompt.preview && <pre className="mt-4 whitespace-pre-wrap rounded-lg bg-stone-100 p-3 text-xs leading-5 text-stone-600 dark:bg-stone-900 dark:text-stone-300">{prompt.preview}</pre>}
                             <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-stone-800 dark:text-stone-300">{prompt.prompt}</p>

@@ -60,7 +60,7 @@ promptRoutes.post(`${management}/preview`, async (req, res) => {
     modelBase(source.url);
     const controller = new AbortController();
     res.once("close", () => controller.abort());
-    const items = await readSource(source, controller.signal);
+    const items = await readSource(source, controller.signal, true);
     res.json({ count: items.length, sample: items[0] });
 });
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
++ [新增] Wayvia 可预览和同步 AndyImage、Freestylefly、EvoLink、YouMind、OpenNana 公开合集与 prompts.chat。
 + [新增] Wayvia 支持按用户组发布提示词来源、统一同步与分页检索，成员可调整订阅并保留私人来源。
 + [新增] Wayvia 管理员可关闭自助注册、生成限次邀请码或审批注册申请，原有定向邀请继续可用。
 + [新增] Wayvia 混合注册支持凭邀请码直接注册或留空申请审批，所有自助注册增加一次性图形验证码和可配置的 IP 限流。

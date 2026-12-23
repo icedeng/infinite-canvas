@@ -17,6 +17,7 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
     const { source, version } = entry;
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [format, setFormat] = useState(source.format);
     const [preview, setPreview] = useState<{ count: number; sample: RawPrompt }>();
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -44,7 +45,7 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
         <label className={field}>来源主页<Input required name="homepage" type="url" defaultValue={source.homepage} /></label>
         <label className={field}>公开数据地址<Input required name="url" type="url" defaultValue={source.url} placeholder="公网 HTTPS 地址，不含凭据和查询参数" /></label>
         <div className="grid grid-cols-2 gap-3">
-            <label className={field}>解析方式<select className={select} name="format" defaultValue={source.format}>
+            <label className={field}>解析方式<select className={select} name="format" value={format} onChange={event => setFormat(event.target.value as typeof format)}>
                 {Object.entries(promptFormats).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select></label>
             <label className={field}>内容类型<select className={select} name="kind" defaultValue={source.kind}>
@@ -55,6 +56,8 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
             </select></label>
             <label className={field}>排序<Input name="order" required type="number" defaultValue={source.order} /></label>
         </div>
+        {format === "chat" && <p className="text-muted-foreground">预览读取第一页。同步时按所选类型读取全部公开分页，不同类型可分别建来源。</p>}
+        {format === "evolink" && <p className="text-muted-foreground">填写以 / 结尾的 cases/ 原始文件目录，读取七类中文案例。</p>}
         <label className={field}>授权协议与使用说明<Input required name="license" defaultValue={source.license} /></label>
         <fieldset className="flex flex-wrap gap-3"><legend className="mb-2">可见用户组（不选则全部可见）</legend>
             {groups.map(group => <label key={group.id}><input type="checkbox" name="groups" value={group.id} defaultChecked={source.groups.includes(group.id)} /> {group.name}</label>)}
@@ -64,7 +67,7 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
         <label className={field}>管理员密码<Input type="password" autoComplete="current-password" required name="password" /></label>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {preview && <div className="rounded-md bg-muted p-3">
-            <strong>解析成功，共 {preview.count} 条</strong><p className="mt-2 font-medium">{preview.sample.title}</p>
+            <strong>解析成功，{format === "chat" ? "首页" : "共"} {preview.count} 条</strong><p className="mt-2 font-medium">{preview.sample.title}</p>
             <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words">{preview.sample.prompt}</p>
         </div>}
         <div className="flex justify-end gap-2"><Button disabled={busy} variant="outline" type="submit" formNoValidate value="preview">测试连接并预览</Button>
