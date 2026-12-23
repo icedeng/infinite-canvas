@@ -44,6 +44,8 @@ if (process.env.CANVAS_MASTER_KEY_FILE) {
     app.use("/api/canvas/models", express.json({ limit: config.CANVAS_MODEL_BYTES }), models);
 }
 if (process.env.CANVAS_MEDIA_WORKERS) {
+    const { preparePendingMedia } = await import("./pending-media.js");
+    await preparePendingMedia();
     await db.query(`SELECT q.version,canvas.queue_restricted(q.rules,'','','',true)
         FROM canvas.media_jobs,canvas.media_inputs,canvas.queue_control q,canvas.queue_events LIMIT 0`);
     const { media,queue } = await import("./media.js");

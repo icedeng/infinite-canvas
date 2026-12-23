@@ -19,8 +19,13 @@ services:
     environment:
       CANVAS_ORIGIN: https://canvas.wayvia.dev
       CANVAS_MASTER_KEY_FILE: /run/secrets/canvas_master
+      CANVAS_PENDING_DIR: /var/lib/wayvia/pending-media
+    volumes:
+      - pending-media:/var/lib/wayvia/pending-media
     secrets:
       - canvas_master
+volumes:
+  pending-media:
 secrets:
   canvas_master:
     file: ${CANVAS_MASTER_FILE:?请指定独立主密钥文件}

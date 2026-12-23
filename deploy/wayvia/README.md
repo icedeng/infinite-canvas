@@ -9,6 +9,8 @@
 3. 在仓库外创建受限的 API 环境文件，按 API 说明填写连接串、回环端口、会话与邀请时间等经确认的值。端口须提前确认空闲。保持 `CANVAS_MEDIA_WORKERS` 未设置，直到完成凭据、S3、权限和在途任务核对。单独保管主密钥，确认容器内 `node` 用户有只读权限。不要把初始化密码或建表身份留给运行容器。
 4. 运行 Compose 前通过部署环境指定 `CANVAS_RELEASE`、`CANVAS_ENV_FILE`、`CANVAS_MASTER_FILE`。后两者使用绝对路径。仓库根目录执行 `docker compose -f deploy/wayvia/compose.yaml config --quiet`，避免将展开后的秘密写入日志。`build api` 和 `up -d api` 仅在批准的发布窗口执行。按需将审核插件目录只读挂载到 API，未配置时不加载插件。
 
+Compose 将 `pending-media` 独立命名卷挂到 `/var/lib/wayvia/pending-media`，仅供 API 用户读写加密暂存原件。重建容器时复用该卷，不要执行 `down -v`。监测磁盘空间，备份和恢复时保留与任务库匹配的暂存卷、对象和独立主密钥。回滚至不支持暂存的版本前先关闭执行器，保留卷并核对未完成归档。
+
 ## 共享 Caddy 与 Cloudflare
 
 - 确认现有 Caddy 能访问宿主机回环地址。仅在共享实例配置中导入本目录的站点块。先备份已有配置和挂载信息，首次增加挂载需要维护窗口重建共享容器。不得替换其他站点或同时启动第二个监听公网端口的代理。

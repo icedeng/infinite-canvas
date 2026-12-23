@@ -8,7 +8,8 @@ import { mediaMime } from "./assets.js";
 import { connection } from "./channels.js";
 import { timing, type MediaInput } from "./media.js";
 import { ApiError } from "./session.js";
-import { profile, storage, uploadLimit } from "./storage.js";
+import { failureReason, profile, storage, uploadLimit } from "./storage.js";
+import { pendingMedia, preparePendingMedia } from "./pending-media.js";
 import { upstream } from "./upstream.js";
 import { seal, unseal } from "./vault.js";
 import { canDispatch } from "./quotas.js";
@@ -112,47 +113,72 @@ async function credentials(job: Job) {
     return auth;
 }
 
-async function archive(job: Job, signal: AbortSignal, originals: (Buffer | undefined)[] = []) {
+async function download(job: Job, ordinal: number, source: string, signal: AbortSignal) {
+    if (source === "content" && job.remote_id) {
+        const gateway = await credentials(job);
+        const url = new URL(buildModelApiUrl(gateway.base,`/videos/${job.remote_id}/content`));
+        return bytes(await upstream(url, gateway, signal), uploadLimit);
+    }
+    const url = new URL(unseal(`${job.task_id}:${ordinal}`,source));
+    return bytes(await upstream(url,null,signal), uploadLimit);
+}
+
+async function archive(job: Job, signal: AbortSignal, originals?: (Buffer | undefined)[], stagingErrors: string[] = []) {
     const p = await profile(job.profile_id);
     const store = storage(p);
     const { kind } = job.input;
     const sources = job.sources!;
     let saved = 0;
     const expected = job.input.kind === "image" ? Math.max(job.input.options.count,sources.length) : sources.length;
-    let missing = sources.length < expected;
+    const problems = new Set<string>();
+    if (sources.length < expected) problems.add(`上游只返回了 ${sources.length}/${expected} 项`);
     try {
         for (const [ordinal, source] of sources.entries()) {
-            if (signal.aborted) break;
-            const exists = await db.query("SELECT 1 FROM canvas.task_outputs WHERE task_id=$1 AND ordinal=$2", [job.task_id,ordinal]);
-            if (exists.rowCount) { saved++; continue; }
+            if (signal.aborted) { problems.add("归档超时或已中断"); break; }
+            const pending = pendingMedia(job,ordinal);
             const objectKey = `${p.prefix}/generated/${job.user_id}/${job.task_id}/${ordinal}`;
+            let step = "查询归档记录";
             try {
+                const exists = await db.query("SELECT 1 FROM canvas.task_outputs WHERE task_id=$1 AND ordinal=$2", [job.task_id,ordinal]);
+                if (exists.rowCount) {
+                    await pending.clear();
+                    saved++;
+                    continue;
+                }
+                let data = originals?.[ordinal];
+                const fetchOriginal = async () => {
+                    step = "下载上游原件";
+                    const body = await download(job,ordinal,source,signal);
+                    try { await pending.save(body); }
+                    catch (error) { stagingErrors[ordinal] = failureReason("加密暂存",error); }
+                    return body;
+                };
+                // 首次拿到临时地址立即保存，避免存储故障期间链接过期。补归档先查已有对象。
+                if (originals && !data && source) data = await fetchOriginal();
+                step = "查询存储对象";
                 let head = await store.head(objectKey).catch(error => {
                     if (error.$metadata?.httpStatusCode !== 404) throw error;
                 });
                 if (!head) {
-                    let data = originals[ordinal];
-                    if (!data && source) {
-                        let result: IncomingMessage;
-                        if (source === "content" && job.remote_id) {
-                            const gateway = await credentials(job);
-                            result = await upstream(new URL(buildModelApiUrl(gateway.base,`/videos/${job.remote_id}/content`)), gateway, signal);
-                        } else {
-                            const url = new URL(unseal(`${job.task_id}:${ordinal}`,source));
-                            result = await upstream(url,null,signal);
-                        }
-                        data = await bytes(result,uploadLimit);
-                    }
-                    if (!data) { missing = true; continue; }
-                    if (data.length > uploadLimit) throw new Error();
+                    step = "读取加密暂存原件";
+                    data ??= await pending.read();
+                    if (!data && source) data = await fetchOriginal();
+                    if (!data) { problems.add("没有已保存的原件或可用的上游地址，无法重新获取"); continue; }
+                    step = "校验原件格式";
+                    if (data.length > uploadLimit) throw new ApiError(413,"原件超过文件大小限制");
                     const mime = mediaMime.parse((await fileTypeFromBuffer(data))?.mime.replace("audio/x-wav","audio/wav"));
                     if (!mime.startsWith(`${kind}/`)) throw new Error();
+                    step = "写入存储原件";
                     await store.original(objectKey,data,mime,signal);
+                    step = "校验写入结果";
                     head = await store.head(objectKey);
+                    if (head.ContentLength !== data.length || head.ContentType !== mime) throw new Error();
                 }
+                step = "校验存储对象类型和大小";
                 const mime = mediaMime.parse(head.ContentType);
                 if (!mime.startsWith(`${kind}/`) || !head.ContentLength || head.ContentLength > uploadLimit) throw new Error();
                 const size = head.ContentLength;
+                step = "登记归档结果";
                 await locked(job, async client => {
                     const { rows: [asset] } = await client.query(`INSERT INTO canvas.assets
                         (id,user_id,profile_id,mime,bytes,object_key,collection,storage_key)
@@ -161,21 +187,43 @@ async function archive(job: Job, signal: AbortSignal, originals: (Buffer | undef
                     await client.query(`INSERT INTO canvas.task_outputs (user_id,task_id,asset_id,ordinal) VALUES ($1,$2,$3,$4)`,
                         [job.user_id,job.task_id,asset.id,ordinal]);
                 });
+                await pending.clear();
                 saved++;
-            } catch {
-                if (!source) missing = true;
+            } catch (error) {
+                problems.add(failureReason(step,error));
+                if (stagingErrors[ordinal]) problems.add(stagingErrors[ordinal]);
             }
         }
     } finally { store.close(); }
     if (saved === expected) return release(job,"completed");
-    await release(job,saved ? "partial" : "archive_failed", missing
-        ? "部分原件未落盘且上游未提供可恢复的地址，无法重新获取。"
-        : `已归档 ${saved}/${expected} 项。可核对存储并补归档，临时地址过期后可能无法恢复。`,true);
+    await release(job,saved ? "partial" : "archive_failed",
+        `已归档 ${saved}/${expected} 项。${[...problems].join("。")}。补归档不会重新生成。`,true);
+}
+
+async function beginArchive(job: Job, sources: string[]) {
+    job.sources = sources;
+    await locked(job, async client => {
+        await client.query("UPDATE canvas.media_jobs SET sources=$2,updated_at=now() WHERE task_id=$1", [job.task_id,JSON.stringify(sources)]);
+        await client.query("UPDATE canvas.generation_tasks SET status='archiving' WHERE id=$1", [job.task_id]);
+    });
+    await pendingMedia(job,"sources").clear();
 }
 
 async function execute(job: Job, signal: AbortSignal) {
-    if (job.status === "running") return release(job,"unknown",uncertain);
-    if (job.status === "archiving") return archive(job,signal);
+    if (job.status === "running") {
+        let manifest;
+        try { manifest = await pendingMedia(job,"sources").read(); }
+        catch (error) {
+            return release(job,"unknown",`${failureReason("读取暂存清单",error)}。请核对原件，系统不会重新生成。`);
+        }
+        if (!manifest) return release(job,"unknown",uncertain);
+        await beginArchive(job, JSON.parse(manifest.toString()));
+        return archive(job,signal);
+    }
+    if (job.status === "archiving") {
+        await pendingMedia(job,"sources").clear();
+        return archive(job,signal);
+    }
     // 只有首次排队可提交生成。等待查询时缺少上游编号，不能降级成新请求。
     if (job.status!=="queued" && !job.remote_id) return release(job,"unknown",uncertain);
     const input = job.input;
@@ -190,6 +238,8 @@ async function execute(job: Job, signal: AbortSignal) {
             const p = await profile(job.profile_id);
             if (p.status !== "active") throw new ApiError(409,"写入目标已切换，请检查原存储配置");
             storage(p).close();
+            try { await preparePendingMedia(); }
+            catch (error) { throw new ApiError(503,`${failureReason("检查原件暂存目录",error)}，未提交生成请求`); }
             await locked(job, async client => {
                 await checkSite(client,input.kind);
                 const dispatch = await client.query(`SELECT 1 FROM canvas.queue_control
@@ -252,12 +302,19 @@ async function execute(job: Job, signal: AbortSignal) {
         }
         return release(job,job.status,error instanceof ApiError ? error.message : "执行条件不满足或查询失败，任务已暂停",true);
     }
-    await locked(job, async client => {
-        await client.query("UPDATE canvas.media_jobs SET sources=$2,updated_at=now() WHERE task_id=$1", [job.task_id,JSON.stringify(sources)]);
-        await client.query("UPDATE canvas.generation_tasks SET status='archiving' WHERE id=$1", [job.task_id]);
-    });
-    job.sources = sources;
-    await archive(job,signal,originals);
+    // 在首次访问对象存储前保存整批内联结果，避免第一项超时导致后续项丢失。
+    const stagingErrors: string[] = [];
+    if (job.status === "running") {
+        try { await pendingMedia(job,"sources").save(Buffer.from(JSON.stringify(sources))); }
+        catch { console.error("归档来源清单暂存失败",job.task_id); }
+    }
+    for (const [ordinal, data] of originals.entries()) {
+        if (!data) continue;
+        try { await pendingMedia(job,ordinal).save(data); }
+        catch (error) { stagingErrors[ordinal] = failureReason("加密暂存",error); }
+    }
+    await beginArchive(job,sources);
+    await archive(job,signal,originals,stagingErrors);
 }
 
 export function startWorkers() {
@@ -277,7 +334,7 @@ export function startWorkers() {
             await execute(job, AbortSignal.any([controller.signal,AbortSignal.timeout(timing.CANVAS_MEDIA_SECONDS * 1000)]));
         } catch (error) {
             if (job.sources && !controller.signal.aborted) {
-                await release(job,"archive_failed","归档中断，请检查存储配置后补归档",true);
+                await release(job,"archive_failed",`${failureReason("准备归档",error)}。可补归档，不会重新生成。`,true);
             } else throw error;
         } finally { clearInterval(timer); }
     }

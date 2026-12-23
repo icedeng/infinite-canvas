@@ -10,5 +10,6 @@ COPY packages/shared/src packages/shared/src
 COPY packages/model-runtime/src packages/model-runtime/src
 COPY apps/canvas-api/src apps/canvas-api/src
 WORKDIR /app/apps/canvas-api
+RUN install -d -m 0700 -o node -g node /var/lib/wayvia/pending-media
 USER node
 CMD ["node", "--import", "tsx", "src/main.ts"]
