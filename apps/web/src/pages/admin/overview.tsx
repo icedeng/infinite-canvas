@@ -36,6 +36,8 @@ const actions: Record<string, string> = {
     "task.resume.queued": "恢复排队", "task.resume.waiting": "恢复视频查询", "task.resume.archiving": "补归档",
     "task.resume.skipped":"复核时跳过恢复",
     "task.preview": "授权查看生成结果", "task.detail": "查看任务详情",
+    "results.search": "浏览生成结果", "results.detail": "查看生成参数与输入",
+    "results.thumbnail": "授权查看结果缩略图", "results.reference": "授权查看参考素材",
     "task.preview.denied": "拒绝查看生成结果", "task.detail.denied": "拒绝查看任务详情",
     bootstrap: "初始化管理员", login: "登录", activate: "激活账号", "password-reset": "完成密码重置",
     create: "创建邀请", invite: "重新邀请", reset: "签发重置链接", revoke: "撤销链接",

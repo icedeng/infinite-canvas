@@ -13,6 +13,7 @@ import { library } from "./library.js";
 import { overview } from "./overview.js";
 import { chats } from "./chats.js";
 import { personalHistory, tasks } from "./tasks.js";
+import { results } from "./results.js";
 import { works } from "./works.js";
 import { inventory } from "./inventory.js";
 import { quotas } from "./quotas.js";
@@ -71,6 +72,7 @@ app.use("/api/canvas/admin/security",security);
 app.use("/api/canvas/admin", overview);
 app.use("/api/canvas/admin",inventory);
 app.use("/api/canvas/admin/tasks", tasks);
+app.use("/api/canvas/admin/results", results);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
     await db.query("SELECT 1 FROM canvas.channel_settings, canvas.channel_keys, canvas.platform_channels, canvas.model_policy, canvas.catalog_versions LIMIT 0");
     const { platformChannels } = await import("./platform-channels.js");
