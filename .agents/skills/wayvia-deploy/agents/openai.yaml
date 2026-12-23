@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wayvia 正式发布"
+  short_description: "核对 Wayvia 线上版本，按范围发布画布前端或 API 并验证回滚条件"
+  default_prompt: "使用 $wayvia-deploy 核对线上版本和待发布差异，列出发布范围及回退方案。"
