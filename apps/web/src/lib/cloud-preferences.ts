@@ -7,12 +7,14 @@ import { canvasApi } from "./canvas-api";
 type AccountPreferences = NonNullable<StorageAdapter["accountPreferences"]>;
 type Appearance = NonNullable<CloudPreferences["appearance"]>;
 
-export async function loadAccountPreferences(accountId: string): Promise<AccountPreferences> {
-    const initial = cloudPreferences.parse(await canvasApi("/preferences"));
+export async function loadAccountPreferences(accountId: string, workbench: boolean): Promise<AccountPreferences> {
+    const [settings, promptSources] = await Promise.all([
+        canvasApi("/preferences"), workbench ? canvasApi<AccountPreferences["promptSources"]>("/prompt-sources") : [],
+    ]);
+    const initial = cloudPreferences.parse(settings);
     let pending: Promise<void> | undefined;
     return {
-        accountId, initial,
-        promptSources: await canvasApi<AccountPreferences["promptSources"]>("/prompt-sources"),
+        accountId, initial, promptSources,
         get saving() { return !!pending; },
         save(patch) {
             const request = (pending ?? Promise.resolve()).catch(() => undefined).then(() => canvasApi<void>("/preferences", patch));

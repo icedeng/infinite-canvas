@@ -1,11 +1,11 @@
 import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { promptIntervals } from "@infinite-canvas/shared/prompt-sources";
+import { DEFAULT_PROMPT_SOURCES, promptIntervals, type PublishedSource } from "@infinite-canvas/shared/prompt-sources";
 import { toast } from "sonner";
 import { storage } from "@workbench/services/storage/runtime";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 
-import { DEFAULT_PROMPT_SOURCES, createPromptSource, type PromptSource } from "@workbench/services/api/prompt-source-presets";
+import { createPromptSource, type PromptSource } from "@workbench/services/api/prompt-source-presets";
 
 export type PromptSourceSchedule = {
     intervalMinutes: number;
@@ -34,10 +34,14 @@ type PromptSourceStore = {
 
 type PromptSourceConfig = Pick<PromptSourceStore, "sources" | "schedule">;
 const account = storage?.accountPreferences;
-const subscriptions = account?.initial.prompts?.subscriptions ?? Object.fromEntries(
-    (account?.initial.prompts?.sources ?? []).filter(source => source.builtIn).map(source => [source.id, source.enabled]));
-const defaults = account ? account.promptSources.map(({ id, name, homepage, subscribed }) =>
-    createPromptSource({ id, name, homepage, enabled: subscriptions[id] ?? subscribed, builtIn: true })) : DEFAULT_PROMPT_SOURCES;
+const savedPrompts = account?.initial.prompts;
+const subscriptions = new Map<string, boolean>(savedPrompts?.subscriptions ? Object.entries(savedPrompts.subscriptions)
+    : (savedPrompts?.sources ?? []).filter(source => source.builtIn).map(source => [source.id, source.enabled] as const));
+function platformSources(entries: PublishedSource[]) {
+    return entries.map(({ id, name, homepage, subscribed }) =>
+        createPromptSource({ id, name, homepage, enabled: subscriptions.get(id) ?? subscribed, builtIn: true }));
+}
+const defaults = account ? platformSources(account.promptSources) : DEFAULT_PROMPT_SOURCES;
 const preferences = createJSONStorage<PromptSourceConfig>(() => account ? {
     getItem: () => account.initial.prompts ? JSON.stringify({ state: account.initial.prompts, version: 0 }) : null,
     setItem: () => undefined, removeItem: () => undefined,
@@ -52,9 +56,9 @@ const createPromptSourceState: StateCreator<PromptSourceStore, [], [["zustand/pe
             if (account) {
                 if (change.sources || state.schedule.intervalMinutes !== schedule.intervalMinutes) {
                     for (const item of state.sources) {
-                        if (item.builtIn && sources.find(old => old.id === item.id)?.enabled !== item.enabled) subscriptions[item.id] = item.enabled;
+                        if (item.builtIn && sources.find(old => old.id === item.id)?.enabled !== item.enabled) subscriptions.set(item.id, item.enabled);
                     }
-                    const prompts = { subscriptions: { ...subscriptions }, sources: state.sources.filter(item => !item.builtIn), schedule: { intervalMinutes: state.schedule.intervalMinutes } };
+                    const prompts = { subscriptions: Object.fromEntries(subscriptions), sources: state.sources.filter(item => !item.builtIn), schedule: { intervalMinutes: state.schedule.intervalMinutes } };
                     void account.save({ prompts }).catch(() => toast.error("提示词来源尚未保存，请检查网络"));
                 }
             } else preferences.setItem(PROMPT_SOURCE_STORE_KEY, { state, version: 0 });
@@ -97,3 +101,12 @@ const createPromptSourceState: StateCreator<PromptSourceStore, [], [["zustand/pe
 };
 
 export const usePromptSourceStore = create<PromptSourceStore>()(createPromptSourceState);
+
+export function updatePlatformSources(entries: PublishedSource[]) {
+    const { sources } = usePromptSourceStore.getState();
+    const next = platformSources(entries);
+    const previous = sources.filter(item => item.builtIn);
+    if (previous.length === next.length && previous.every((item, index) => item.id === next[index].id && item.name === next[index].name
+        && item.homepage === next[index].homepage && item.enabled === next[index].enabled)) return;
+    usePromptSourceStore.setState({ sources: [...next, ...sources.filter(item => !item.builtIn)] });
+}

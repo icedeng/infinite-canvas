@@ -120,6 +120,7 @@ export function PromptSourcesPage() {
                     <td className="pr-4">{source.groups.length ? `${source.groups.length} 个组` : "全体成员"}</td>
                     <td className="pr-4">{!source.enabled ? "已停用" : source.subscribed ? "默认订阅" : "可选订阅"}</td>
                     <td className="text-right">
+                        <Button asChild variant="ghost" size="sm"><a href={`/admin/prompts?source=${source.id}`}>查看内容</a></Button>
                         <Button variant="ghost" size="sm" disabled={!!syncing} onClick={() => void synchronize(entry)}>
                             <RefreshCw className={syncing === source.id ? "animate-spin" : ""} />同步</Button>
                         <Button variant="ghost" size="sm" onClick={() => void canvasApi<SyncRecord[]>(`${path}/${source.id}/logs`)

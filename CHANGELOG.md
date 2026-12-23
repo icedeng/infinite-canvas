@@ -2,6 +2,7 @@
 
 ## Unreleased
 
++ [新增] Wayvia 管理员可查看重复提示词、设置精选和上下架，工作台按权限合并相同正文。
 + [新增] Wayvia 可预览和同步 AndyImage、Freestylefly、EvoLink、YouMind、OpenNana 公开合集与 prompts.chat。
 + [新增] Wayvia 支持按用户组发布提示词来源、统一同步与分页检索，成员可调整订阅并保留私人来源。
 + [新增] Wayvia 管理员可关闭自助注册、生成限次邀请码或审批注册申请，原有定向邀请继续可用。

@@ -3,7 +3,7 @@ import { appDatabase } from "@workbench/utils/indexed-db";
 import localforage from "localforage";
 
 import { runPromptSource, type RawPrompt } from "./prompt-source-runtime";
-import { usePromptSourceStore } from "@workbench/stores/use-prompt-source-store";
+import { updatePlatformSources, usePromptSourceStore } from "@workbench/stores/use-prompt-source-store";
 
 import type { PromptSource } from "./prompt-source-presets";
 
@@ -228,6 +228,7 @@ export async function refreshDueSources(maxAgeMs: number): Promise<PromptSourceR
 
 export async function fetchPromptSourceStatuses(): Promise<Record<string, PromptSourceStatus>> {
     const platform = await storage.promptLibrary?.sources();
+    if (platform) updatePlatformSources(platform);
     const entries = await Promise.all(
         usePromptSourceStore.getState().sources.map(async (source) => {
             if (platform && source.builtIn) {

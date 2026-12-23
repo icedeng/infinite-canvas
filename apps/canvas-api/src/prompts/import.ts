@@ -40,6 +40,7 @@ export async function readSource(source: PlatformSource, signal: AbortSignal, pr
             referenceImageUrls: item.referenceImageUrls.map(publicLink).filter(Boolean), sourceUrl: publicLink(item.sourceUrl) }));
     } catch (error) {
         if (error instanceof ApiError) throw error;
+        if (error instanceof Error && error.message === "服务地址需解析至公网") throw new ApiError(422, "来源域名解析到非公网地址，请检查服务器 DNS 配置");
         if (error instanceof ZodError) throw new ApiError(422, "数据结构与所选解析方式不匹配");
         if (error instanceof SyntaxError) throw new ApiError(422, "来源未返回有效 JSON");
         throw new ApiError(502, "无法读取来源，请检查公网连接与解析格式");

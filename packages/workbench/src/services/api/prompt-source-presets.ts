@@ -1,5 +1,3 @@
-import { DEFAULT_PROMPT_SOURCES } from "@infinite-canvas/shared/prompt-sources";
-export { DEFAULT_PROMPT_SOURCES };
 import { nanoid } from "nanoid";
 
 export type PromptSource = {

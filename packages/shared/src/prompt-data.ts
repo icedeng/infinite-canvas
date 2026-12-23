@@ -11,6 +11,7 @@ export type RawPrompt = {
     updatedAt: string;
     author?: string;
     sourceUrl?: string;
+    featured?: boolean;
     license?: string;
     language?: string;
     type?: string;
@@ -99,3 +100,10 @@ function leftPad(value: number) {
 export type PublicPrompt = RawPrompt & { sourceId: string; category: string; githubUrl: string };
 export type PromptQuery = { ids: string[]; keyword: string; tags: string[]; offset: number; count: number };
 export type PromptPage = { items: PublicPrompt[]; tags: string[]; total: number };
+
+export type PromptReview = "normal" | "featured" | "hidden";
+export type ManagedPrompt = {
+    key: string; version: number; state: PromptReview; copies: number;
+    name: string; sourceId: string; enabled: boolean; homepage: string; license: string; item: RawPrompt;
+};
+export type ManagedPromptPage = { items: ManagedPrompt[]; total: number };

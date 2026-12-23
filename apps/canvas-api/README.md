@@ -22,7 +22,13 @@ pnpm --filter @infinite-canvas/canvas-api init-admin 你的管理员登录名
 pnpm --filter @infinite-canvas/canvas-api start
 ```
 
-工作台使用 `canvas.preferences` 分账号保存生成偏好和提示词来源，运行角色需要查询、插入与更新权限。主题和视口按设备保留，公开提示词内容按账号在设备上缓存。
+工作台使用 `canvas.preferences` 分账号保存生成偏好、平台订阅、私人提示词来源与私人拉取周期，运行角色需要查询、插入与更新权限。私人来源内容按账号在设备上缓存，平台提示词由 API 同步至 PostgreSQL。主题和视口按设备保留。
+
+升级提示词库前先备份数据库，按锁文件安装依赖，用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`。确认 `canvas.schema_version` 为 `wayvia-prompts-1`，同步更新 API 与 Web。运行角色需要 `canvas.prompt_sources`、`canvas.prompts`、`canvas.prompt_reviews` 的 `SELECT`、`INSERT`、`UPDATE` 权限，以及 `canvas.prompt_sync_logs` 的 `SELECT`、`INSERT` 和对应序列的使用权限。初始化失败会回滚事务，排除权限或名称冲突后再执行。重复初始化按标识跳过已有来源。
+
+在「工作台与站点 → 提示词来源」管理公共目录。原有七个标准来源默认启用并沿用工作台的 30 分钟周期。另有六个原始来源，默认停用且仅手动同步。API 按单执行进程运行，每分钟检查到期来源。只连接解析到公网的 HTTPS 域名，不跟随重定向，不传用户凭据。同步失败保留上次成功的条目，错误写入同步记录。未添加固定请求超时、响应大小限制或自动重试。若 DNS 返回代理保留地址，请在部署环境使用可解析真实公网地址的 DNS。
+
+在「提示词管理」核对每条内容的来源和授权。平台对合并空白后的相同正文共享精选和上下架状态，按用户组和所选来源过滤后去重，优先展示精选，再按来源顺序展示。私人来源不进入平台审核。停用或下架不删除已加入个人资产或画布的内容。
 
 独立创作的运行角色需要 `creation_records` 的查询、插入和更新权限，以及 `creation_assets` 的查询、插入和删除权限。`/creation/:kind` 按当前账号读写对话、图片、视频和音频记录。独立任务的 `project_id` 为空，媒体任务绑定到已保存的记录和任务编号。删除对话不撤销已受理的任务，管理审计和个人生成历史仍保留任务与输出。
 
@@ -44,7 +50,7 @@ pnpm --filter @infinite-canvas/canvas-api start
 
 ## 账号安全
 
-升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-registration-2`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，`canvas.registration_attempts` 的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限及 `canvas.registration_captchas` 的 `SELECT`、`INSERT`、`DELETE` 权限。按锁文件安装依赖，同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
+升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-prompts-1`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，`canvas.registration_attempts` 的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限及 `canvas.registration_captchas` 的 `SELECT`、`INSERT`、`DELETE` 权限。按锁文件安装依赖，同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
 
 在 `/admin/security` 选择自助注册方式，输入管理员密码并确认更新。切换只影响新注册，已有账号、定向激活链接和待审批申请保留。自助注册只创建普通账号。只读维护期间不能提交注册。
 

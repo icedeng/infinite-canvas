@@ -60,7 +60,7 @@ function htmlImages(html: string) {
 
 // 只取案例标题下的代码块，不把目录、导航链接或说明当作提示词。
 function markdownCases(markdown: string, format: PlatformSource["format"], category: string) {
-    const items: Record<string, unknown>[] = [];
+    const items: { id: string; title: string; prompt: string; description?: string; referenceImageUrls: string[]; tags: string[]; imageModel: string; author?: string; sourceUrl?: string }[] = [];
     // 部分分类把新案例插进旧代码块，按案例分段，避免将其他作者的示例嵌入正文。
     const tokens = format === "evolink" ? markdown.split(/(?=^### Case \d+:)/m).flatMap(part => marked.lexer(part)) : marked.lexer(markdown);
     let section: Token[] = [];
@@ -72,7 +72,7 @@ function markdownCases(markdown: string, format: PlatformSource["format"], categ
         const code = section.find(token => token.type === "code");
         if (!title || code?.type !== "code" || !code.text.trim() || code.text.trimStart().startsWith("<!-- Case")) return;
         const body = section.map(token => token.raw).join("");
-        const links = heading.tokens.filter((token): token is Tokens.Link => token.type === "link");
+        const links = (heading.tokens ?? []).filter((token): token is Tokens.Link => token.type === "link");
         const author = body.match(/\*\*作者:\*\*\s*\[([^\]]+)\]/)?.[1];
         const origin = body.match(/\*\*(?:来源:|Source)\*\*:?\s*\[([^\]]+)\]\(([^)]+)\)/);
         const url = links[0]?.href || origin?.[2];
@@ -117,8 +117,7 @@ export async function sourceData(source: PlatformSource, signal: AbortSignal, lo
             for (const [file, label] of Object.entries(categories)) {
                 const path = new URL(`${file}_zh-CN.md`, url);
                 for (const row of markdownCases(await load(path, signal), source.format, label)) {
-                    const references = z.array(z.string()).parse(row.referenceImageUrls);
-                    items.push({ ...row, referenceImageUrls: references.map(value => new URL(value, path).href) });
+                    items.push({ ...row, referenceImageUrls: row.referenceImageUrls.map(value => new URL(value, path).href) });
                 }
             }
             return items;

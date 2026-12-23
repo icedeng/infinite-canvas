@@ -455,7 +455,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-registration-2'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-prompts-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,
@@ -547,3 +547,13 @@ CREATE TABLE IF NOT EXISTS canvas.prompt_sync_logs (
     total integer NOT NULL, added integer NOT NULL, changed integer NOT NULL, error text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS prompt_sync_by_source ON canvas.prompt_sync_logs(source_id,id DESC);
+
+-- 同一正文的多个公开出处共享上下架与精选状态，来源同步只改变原始条目。
+ALTER TABLE canvas.prompts ADD COLUMN IF NOT EXISTS content_key text GENERATED ALWAYS AS
+    (md5(btrim(regexp_replace(item->>'prompt','[[:space:]]+',' ','g')))) STORED;
+CREATE INDEX IF NOT EXISTS prompt_contents ON canvas.prompts(content_key) WHERE active;
+CREATE TABLE IF NOT EXISTS canvas.prompt_reviews (
+    content_key text PRIMARY KEY,
+    state text NOT NULL CHECK (state IN ('normal','featured','hidden')),
+    version integer NOT NULL DEFAULT 1
+);

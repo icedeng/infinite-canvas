@@ -1,11 +1,11 @@
 ---
 title: 第三方提示词来源
-description: 当前内置的 7 个第三方提示词来源
+description: 内置来源、Wayvia 平台目录与个人订阅
 ---
 
 # 第三方提示词来源
 
-应用内置以下 7 个来源。提示词数据统一从 [Image Prompts](https://github.com/yukkcat/image-prompts) 的标准 JSON 读取，原项目地址用于查看来源内容。
+原版 Web、CLI 和 Desktop 内置以下 7 个来源。提示词数据统一从 [Image Prompts](https://github.com/yukkcat/image-prompts) 的标准 JSON 读取，原项目地址用于查看来源内容。
 
 | 来源 | 原项目 |
 | --- | --- |
@@ -18,3 +18,21 @@ description: 当前内置的 7 个第三方提示词来源
 | YouMind Nano Banana Pro | https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts |
 
 每个内置来源都可独立启用和拉取。配置页还支持添加自定义标准 JSON 来源，以及按周期批量更新；拉取失败时继续使用该来源上一次成功缓存。
+
+
+## Wayvia 平台来源
+
+在「系统管理 → 工作台与站点 → 提示词来源」管理全站目录。七个标准来源默认开启。下面六个原始来源默认关闭，管理员可先测试连接、预览样例，核对原作者、许可证与示例图分发权限，再同步并按用户组启用。配置保存时需要管理员密码，手动同步允许在停用状态下预先核对内容。启用来源不会自动授予新许可。
+
+| 预设 | 读取内容 |
+| --- | --- |
+| Freestylefly | 原仓库的 `data/cases.json`，保留场景、风格与出处 |
+| YouMind | `README_zh.md` 中实际公开的中文案例，保留署名与原始链接 |
+| EvoLink | `cases/` 目录的七类中文 Markdown，按案例读取，跳过缺少正文的条目 |
+| AndyImage | GPT Image 2 原创模板，不安装或运行关联工具 |
+| OpenNana | 关联仓库公开的 `data/prompts.json`，首条文本用于插入，其余版本放在详情预览，不读取付费图库 |
+| prompts.chat | API 按图片、视频、音频、文本、结构化类型分页。预览只读第一页，同步读取该类型全部页面。不同类型分别配置来源 |
+
+新增自建来源时选择「标准 JSON」，填写公开 HTTPS 地址。数据为数组，每项包含 `title` 与 `prompt`，建议提供稳定的 `id`、`tags`、`author`、`sourceUrl`、`coverUrl` 和 `referenceImageUrls`。示例图使用原站链接。一次同步成功后，已从上游移除的条目退出展示。读取失败或未解析到有效内容时保留旧库。
+
+「提示词管理」可以搜索、查看重复内容、设为精选或上下架。合并空白后相同的正文共享处理结果。成员在工作台「设置 → 提示词来源」选择平台订阅及添加自己的公开 JSON 地址。个人定时拉取仅作用于私人来源，平台同步由管理员控制。

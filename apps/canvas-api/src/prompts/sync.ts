@@ -16,7 +16,11 @@ async function replace(entry: SourceEntry, req?: Request) {
     try { items = await readSource(source, shutdown.signal); }
     catch (reason) { error = reason instanceof ApiError ? reason.message : "读取失败"; }
     shutdown.signal.throwIfAborted();
-    return publish(entry, items, error, req);
+    try { return await publish(entry, items, error, req); }
+    catch (reason) {
+        if (error || reason instanceof ApiError) throw reason;
+        return publish(entry, [], "入库失败，请检查数据格式和数据库权限", req);
+    }
 }
 
 export async function publish({ source, version }: SourceEntry, items: Awaited<ReturnType<typeof readSource>>, error: string, req?: Request) {
