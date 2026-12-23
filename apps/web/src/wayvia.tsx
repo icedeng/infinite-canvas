@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
     Activity, Bell, Blocks, BookOpen, Library, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
     LogOut, Moon, Network, PanelsTopLeft, Plug, ScrollText, Settings2, ShieldCheck, SlidersHorizontal,
-    Sun, Users, Workflow, CircleUserRound, Server,
+    Sun, Users, Workflow, CircleUserRound, Server, Images,
 } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
@@ -24,6 +24,7 @@ import { CatalogPage } from "@/pages/admin/catalog";
 import { ManagedChannelsPage } from "@/pages/admin/channels";
 import { PlatformModelsPage } from "@/pages/admin/platform-models";
 import { DutyPage, TasksPage } from "@/pages/admin/tasks";
+import { ResultsPage } from "@/pages/admin/results";
 import { InventoryPage } from "@/pages/admin/inventory";
 import { QuotasPage, UsagePage } from "@/pages/admin/quotas";
 import { SiteBrand, SitePage, SiteNotice } from "@/pages/admin/site";
@@ -48,6 +49,7 @@ const sections = [
     ["总览与统计", [["overview","概览与用量",LayoutDashboard],["reports","趋势与汇总",ChartColumn]]],
     ["账号与权限", [["users","用户与邀请",Users],["security","账号安全",ShieldCheck],["quotas","分组与配额",SlidersHorizontal]]],
     ["模型与任务", [
+        ["results","生成结果",Images],
         ["tasks","任务与结果",ListChecks],["platform-models","平台模型",Server],["channels","个人渠道",Plug],["channel-templates","推荐渠道",Network],
         ["models","模型目录",Workflow],["policy","模型访问",Settings2],
     ]],
@@ -281,6 +283,7 @@ function Wayvia() {
                 <AdminNavigation />
                 <div className="min-w-0 xl:overflow-y-auto">
                 {section === "storage" ? <StoragePage /> : section === "users" ? <UsersPage account={account} />
+                    : section === "results" ? <ResultsPage />
                     : section === "tasks" ? <TasksPage /> : section === "policy" ? <PolicyPage />
                     : section === "platform-models" ? <PlatformModelsPage />
                     : section === "channels" ? <ManagedChannelsPage />

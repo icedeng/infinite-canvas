@@ -522,6 +522,7 @@ export default function CreatePage() {
                         ))}
                     </div>
                     <div className="mt-8 w-full max-w-[1000px]"><CreateComposer {...composerProps} inline /></div>
+                    {storage.kind === "cloud" && <p className="mt-3 text-center text-xs text-muted-foreground">管理员可查看媒体生成的提示词、朗读文本、参考素材和结果。</p>}
                 </div> : <>
                     <div ref={feed} className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-72 pt-8 lg:px-10 lg:pt-10">
                         <div className="mx-auto w-full max-w-[1000px]">

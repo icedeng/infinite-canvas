@@ -17,7 +17,7 @@ const actions: Record<UserAction, [string, string]> = {
     disable: ["禁用账号", "用户将立即退出所有设备。已有数据会保留。"],
     enable: ["恢复账号", "用户可以重新登录，原有会话不会恢复。"],
     logout: ["全端下线", "所有会话立即失效，用户需要重新登录。"],
-    promote: ["授予管理员权限", "该用户将能管理全站账号、查看所有生成任务和结果。原有会话和链接将失效。"],
+    promote: ["授予管理员权限", "该用户将能管理全站账号，查看所有生成任务、媒体提示词、参考素材和生成结果。原有会话和链接将失效。"],
     demote: ["撤销管理员权限", "该用户将恢复为普通用户，原有会话和链接立即失效。"],
     reviewer: ["设为内容审核员", "仅可查看管理员逐项指派的生成结果。原有职责、会话和重置链接立即失效。"],
     ops: ["设为运维", "仅可查看故障任务标识、请求标识、类型、状态和时间。原有职责、会话和重置链接立即失效。"],
@@ -158,6 +158,7 @@ function UserDialog({ selected, own, close, changed }: { selected: ManagedUser |
                 {user.status === "reviewing" || user.status === "rejected" ? <p className="text-sm text-muted-foreground">{labels[user.status]} · 申请时间 {date(user.createdAt)}</p> : <>
                     <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
                     <nav className="flex flex-wrap gap-4 text-sm underline underline-offset-4">
+                        <a href={`/admin/results?userId=${user.id}`}>查看生成结果</a>
                         {Object.entries({ usage: "实际用量",quotas:"分组与配额",channels:"个人渠道",tasks: "任务与结果",inventory: "作品索引",audit: "审计记录" }).map(([path,label]) =>
                             <a key={path} href={`/admin/${path}?username=${encodeURIComponent(user.username)}`}>{label}</a>)}
                     </nav>

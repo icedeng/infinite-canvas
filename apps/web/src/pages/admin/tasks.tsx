@@ -270,6 +270,8 @@ function TaskDetail({ id }: { id: string }) {
                 {error && <p role="alert" className="text-destructive">{error}</p>}
             </form>}
             <h2 className="text-lg font-semibold">生成结果 · {data.outputs.length}{data.requested && ` / ${Math.max(data.requested,data.received ?? 0,data.outputs.length)}`}</h2>
+            {data.outputs.length > 0 && ["image","video","audio"].includes(data.kind) &&
+                <a className="mt-2 inline-block text-sm underline underline-offset-4" href={`/admin/results?kind=${data.kind}&taskId=${data.id}`}>浏览本任务的生成结果与输入</a>}
             {data.status === "interrupted" && <p className="mt-2 text-sm text-muted-foreground">生成已中断，以下内容可能不完整。</p>}
             <Results data={data} />
         </>}

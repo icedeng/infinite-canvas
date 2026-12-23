@@ -20,7 +20,7 @@ export function AccountForm({ activation, token, registration }: { activation: b
     const applying = signup === "approval" || (signup === "mixed" && !code.trim());
     const changed = !!signup && signup !== openMode;
     const title = setup ? "设置新密码" : signup === "approval" ? "申请注册" : signup === "mixed" ? "注册账号" : signup ? "邀请码注册" : "登录无限画布";
-    const hint = setup ? "设置后，链接将失效。管理员可查看生成任务及其输出。"
+    const hint = setup ? "设置后，链接将失效。"
         : signup === "approval" ? "管理员审批通过后，即可使用此账号和密码登录。"
         : signup === "mixed" ? "填写有效邀请码即可直接注册。没有邀请码，请留空并提交申请，审批通过后即可登录。"
         : signup ? "输入管理员提供的邀请码，注册成功后即可登录。"
@@ -86,6 +86,7 @@ export function AccountForm({ activation, token, registration }: { activation: b
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         {setup && !token ? <p role="alert" className="mt-4">链接不完整，请重新打开原始链接或联系管理员重发。</p> : <>
             <p role="status" className="mt-3 leading-6 text-muted-foreground">{hint}</p>
+            <p className="mt-2 text-sm text-muted-foreground">管理员可查看生成任务及输出，包括媒体生成的提示词、朗读文本和参考素材。</p>
             <form key={title} onSubmit={submit} className="mt-8 space-y-5">
                 {!setup && <label className="grid gap-2 font-medium">账号<Input className="h-11" name="username" required autoComplete="username" defaultValue={result?.username} /></label>}
                 {acceptsRegistrationCode(signup) && <label className="grid gap-2 font-medium">邀请码{signup === "mixed" && "（选填）"}
@@ -106,7 +107,6 @@ export function AccountForm({ activation, token, registration }: { activation: b
                         {challenge ? <img className="w-36 shrink-0 rounded-md border" src={challenge.image} alt="注册验证码，无法辨认时请换一张" />
                             : <span role="status" className="w-36 shrink-0 text-center text-sm text-muted-foreground">正在获取…</span>}
                     </div>}
-                    <p className="text-sm text-muted-foreground">管理员可查看生成任务及其输出。</p>
                 </div>}
                 {(changed || error) && <p role="alert" className="text-destructive">{changed ? "注册方式已变更，请返回登录页。" : error}</p>}
                 <Button className="h-11 w-full" type="submit" disabled={pending || changed || (!!signup && !challenge)}>{setup ? "保存密码" : applying ? "提交申请" : signup ? "直接注册" : "登录"}{pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <ArrowRight />}</Button>
