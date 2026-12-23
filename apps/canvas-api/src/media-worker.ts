@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { PoolClient } from "pg";
 import { fileTypeFromBuffer } from "file-type";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
+import { platformPrefix } from "@infinite-canvas/shared/wayvia";
 import { db, transaction } from "./db.js";
 import { mediaMime } from "./assets.js";
 import { connection } from "./channels.js";
@@ -106,7 +107,7 @@ async function prepare(job: Job, signal: AbortSignal) {
 
 async function credentials(job: Job) {
     const input = job.input;
-    const auth = await connection(job.user_id,input.groupId,input.revision,input,db,job.remote_id ? job.key_version : undefined);
+    const auth = await connection(job.user_id,input.groupId,input.revision,input,db,job.remote_id ? job.key_version : undefined,true);
     if (auth.version !== job.key_version) throw new ApiError(409, "原渠道凭据已变更，任务已暂停");
     return auth;
 }
@@ -197,13 +198,18 @@ async function execute(job: Job, signal: AbortSignal) {
                     await client.query("UPDATE canvas.media_jobs SET lease=NULL,lease_until=NULL WHERE task_id=$1", [job.task_id]);
                     return;
                 }
-                const allowed = await client.query(`SELECT 1 FROM canvas.users u,canvas.channel_keys k,canvas.storage_profiles p,
-                    canvas.channel_settings s,canvas.model_policy policy
-                    WHERE u.id=$1 AND u.status='active' AND k.user_id=u.id AND k.group_id=$2 AND k.version=$3
-                    AND p.id=$4 AND p.status='active' AND s.user_id=u.id AND s.revision=$5
-                    AND NOT ($6=ANY(policy.disabled_models) OR $7=ANY(policy.disabled_scripts) OR $8=ANY(policy.deny_hosts))
-                    AND (cardinality(policy.allow_hosts)=0 OR $8=ANY(policy.allow_hosts)) FOR SHARE`,
-                [job.user_id,input.groupId,job.key_version,p.id,input.revision,input.model,input.scriptId,new URL(base).hostname]);
+                const channel = input.groupId.startsWith(platformPrefix)
+                    ? await client.query(`SELECT 1 FROM canvas.platform_channels WHERE id=$1 AND version=$2 AND enabled AND models @> $3::jsonb FOR SHARE SKIP LOCKED`,
+                        [input.groupId.slice(platformPrefix.length),job.key_version,JSON.stringify([{name:input.model,scriptId:input.scriptId}])])
+                    : await client.query(`SELECT 1 FROM canvas.channel_keys k JOIN canvas.channel_settings s ON s.user_id=k.user_id
+                        WHERE k.user_id=$1 AND k.group_id=$2 AND k.version=$3 AND s.revision=$4 FOR SHARE`,
+                        [job.user_id,input.groupId,job.key_version,input.revision]);
+                if (!channel.rowCount) throw new ApiError(409,"渠道或模型已变更，任务已暂停");
+                const allowed = await client.query(`SELECT 1 FROM canvas.users u,canvas.storage_profiles p,canvas.model_policy policy
+                    WHERE u.id=$1 AND u.status='active' AND p.id=$2 AND p.status='active'
+                    AND NOT ($3=ANY(policy.disabled_models) OR $4=ANY(policy.disabled_scripts) OR $5=ANY(policy.deny_hosts))
+                    AND (cardinality(policy.allow_hosts)=0 OR $5=ANY(policy.allow_hosts)) FOR SHARE`,
+                [job.user_id,p.id,input.model,input.scriptId,new URL(base).hostname]);
                 if (!allowed.rowCount) throw new ApiError(409,"账号、队列、渠道或访问策略已变更");
                 await client.query("UPDATE canvas.generation_tasks SET status='running' WHERE id=$1", [job.task_id]);
                 job.status = "running";

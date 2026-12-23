@@ -151,7 +151,7 @@ async function control(req: Request, res: Response, management: boolean) {
             }
             status = action ?? "queued";
             if (status === "queued") {
-                const auth = await connection(job.user_id,job.input.groupId,job.input.revision,job.input,client);
+                const auth = await connection(job.user_id,job.input.groupId,job.input.revision,job.input,client,undefined,true);
                 if (job.key_version !== auth.version) throw new ApiError(409,"原渠道凭据已变化，无法继续排队");
             }
         } else throw new ApiError(409, "当前任务状态不支持此操作");

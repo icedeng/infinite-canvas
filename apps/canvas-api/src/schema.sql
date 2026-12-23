@@ -124,6 +124,16 @@ CREATE TABLE IF NOT EXISTS canvas.library_assets (
     FOREIGN KEY (user_id, asset_id) REFERENCES canvas.assets(user_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS canvas.platform_channels (
+    id uuid PRIMARY KEY,
+    name text NOT NULL,
+    base_url text NOT NULL,
+    credential text NOT NULL,
+    version uuid NOT NULL DEFAULT gen_random_uuid(),
+    revision integer NOT NULL DEFAULT 1,
+    enabled boolean NOT NULL DEFAULT false,
+    models jsonb NOT NULL
+);
 CREATE TABLE IF NOT EXISTS canvas.channel_settings (
     user_id uuid PRIMARY KEY REFERENCES canvas.users,
     channels jsonb NOT NULL,

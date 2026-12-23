@@ -2,7 +2,8 @@ import { Router, type Response } from "express";
 import { json } from "node:stream/consumers";
 import { z } from "zod";
 import { channelsSchema, type ModelChannel } from "@infinite-canvas/shared/channels";
-import { accountName, channelDefaults, cloudScripts, type CloudChannels, type ManagedChannel } from "@infinite-canvas/shared/wayvia";
+import { accountName, channelDefaults, cloudScripts, platformPrefix, scriptCapabilities, type CloudChannels, type ManagedChannel } from "@infinite-canvas/shared/wayvia";
+import { platformConnection, platformOffers, platformListAccess, platformChannels } from "./platform-channels.js";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
 import { config } from "./config.js";
 import { db, transaction } from "./db.js";
@@ -24,7 +25,8 @@ const settings = z.object({
 channels.get("/", async (req, res) => {
     const user = await account(req);
     const { rows } = await db.query<CloudChannels>("SELECT channels, revision, defaults FROM canvas.channel_settings WHERE user_id = $1", [user.id]);
-    res.json(rows[0] ?? { channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }], revision: 0, defaults: {} });
+    const personal = rows[0] ?? { channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }], revision: 0, defaults: {} };
+    res.json({ ...personal, platform: await platformOffers() });
 });
 
 channels.post("/", async (req, res) => {
@@ -64,16 +66,22 @@ channels.post("/", async (req, res) => {
             }
         }
         await client.query("DELETE FROM canvas.channel_keys WHERE user_id=$1 AND NOT (group_id = ANY($2::text[]))", [user.id, keep]);
+        const platform = await platformOffers(client);
         const defaults = Object.fromEntries(Object.entries(input.defaults).filter(([kind, value]) =>
-            groups.some(group => group.models.some(model => `${model.capability}Model` === kind && `${group.id}::${model.name}` === value))));
+            groups.some(group => group.models.some(model => `${model.capability}Model` === kind && `${group.id}::${model.name}` === value)) ||
+            platform.some(group => group.models.some(model => `${scriptCapabilities[model.scriptId]}Model` === kind && `${group.id}::${model.name}` === value))));
         const { rows } = await client.query(`UPDATE canvas.channel_settings SET channels=$2, defaults=$3, revision=revision+1, updated_at=now()
             WHERE user_id=$1 RETURNING channels, defaults, revision`, [user.id, JSON.stringify(input.channels), defaults]);
-        return rows[0];
+        return { ...rows[0], platform };
     });
     res.json(result);
 });
 
-export async function connection(user: string, groupId: string, revision: number, call?: { model: string; scriptId: string; kind?: string }, client: Pick<typeof db, "query"> = db, followVersion?: string) {
+export async function connection(user: string, groupId: string, revision: number, call?: { model: string; scriptId: string; kind?: string }, client: Pick<typeof db, "query"> = db, followVersion?: string, queued = false) {
+    if (groupId.startsWith(platformPrefix)) {
+        if (!call) throw new ApiError(403, "平台模型由管理员配置");
+        return platformConnection(groupId, queued ? undefined : revision, call, client, followVersion);
+    }
     const { rows: [row] } = await client.query(`SELECT s.channels, s.revision, k.credential, k.channel_id, k.base_url, k.version,
         (SELECT paused FROM canvas.channel_events WHERE user_id=s.user_id AND channel_id=k.channel_id ORDER BY version DESC LIMIT 1) AS paused
         FROM canvas.channel_settings s
@@ -101,9 +109,17 @@ export function disconnected(res: Response) {
 channels.post("/models", async (req, res) => {
     const user = await account(req);
     const { groupId, format, revision } = z.object({ groupId: identifier, format: z.enum(["openai", "gemini"]), revision: z.number().int() }).strict().parse(req.body);
-    const signal = operationSignal(config.CANVAS_LIST_SECONDS, disconnected(res));
     const { base, key } = await connection(user.id, groupId, revision);
-    const gemini = format === "gemini";
+    await sendModelList(res, base, key, format === "gemini");
+});
+
+platformChannels.post("/models", async (req, res) => {
+    const { base, key } = await platformListAccess(req);
+    await sendModelList(res, base, key, false);
+});
+
+async function sendModelList(res: Response, base: string, key: string, gemini: boolean) {
+    const signal = operationSignal(config.CANVAS_LIST_SECONDS, disconnected(res));
     const endpoint = gemini ? `${/\/v1(?:beta)?$/i.test(base) ? base : `${base}/v1beta`}/models` : buildModelApiUrl(base, "/models");
     try {
         const response = await upstream(new URL(endpoint), key, signal, undefined, gemini);
@@ -116,7 +132,7 @@ channels.post("/models", async (req, res) => {
         if (signal.aborted) throw new ApiError(504, "拉取模型列表超时");
         throw new ApiError(502, "模型服务连接失败或列表格式不匹配");
     }
-});
+}
 
 policies.get("/", async (req, res) => {
     await admin(req);

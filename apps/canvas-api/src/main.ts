@@ -67,7 +67,9 @@ app.use("/api/canvas/admin", overview);
 app.use("/api/canvas/admin",inventory);
 app.use("/api/canvas/admin/tasks", tasks);
 if (process.env.CANVAS_MASTER_KEY_FILE) {
-    await db.query("SELECT 1 FROM canvas.channel_settings, canvas.channel_keys, canvas.model_policy, canvas.catalog_versions LIMIT 0");
+    await db.query("SELECT 1 FROM canvas.channel_settings, canvas.channel_keys, canvas.platform_channels, canvas.model_policy, canvas.catalog_versions LIMIT 0");
+    const { platformChannels } = await import("./platform-channels.js");
+    app.use("/api/canvas/admin/platform-channels", platformChannels);
     const { catalog } = await import("./catalog.js");
     app.use("/api/canvas",catalog);
     const { channels, policies } = await import("./channels.js");

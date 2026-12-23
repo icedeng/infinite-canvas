@@ -19,6 +19,13 @@ export const cloudScriptLabels = {
 export const scriptCapabilities = {
     "openai-text":"text", "openai-chat-text":"text", "openai-image":"image", "openai-video":"video", "openai-audio":"audio",
 } as const;
+// 个人渠道及分组只接受字母、数字、下划线和短横线，平台标识使用独立命名空间。
+export const platformPrefix = "platform:";
+export const platformModel = z.object({ name: z.string().trim().min(1), scriptId: z.enum(cloudScripts) }).strict();
+export type PlatformOffer = {
+    id: string; name: string; revision: number; models: z.infer<typeof platformModel>[];
+};
+export type PlatformChannel = PlatformOffer & { baseUrl: string; enabled: boolean };
 const catalogFields = {
     id:z.string().uuid(), name:z.string().trim().min(1), enabled:z.boolean(),
     groups:z.array(z.string().uuid()), order:z.number().int().safe(),
@@ -68,7 +75,7 @@ export const channelDefaults = z.object({
     textModel: z.string(), imageModel: z.string(), videoModel: z.string(), audioModel: z.string(),
 }).partial().strict();
 export type ChannelDefaults = z.infer<typeof channelDefaults>;
-export type CloudChannels = { channels: ModelChannel[]; revision: number; defaults: ChannelDefaults };
+export type CloudChannels = { channels: ModelChannel[]; revision: number; defaults: ChannelDefaults; platform: PlatformOffer[] };
 export type ManagedChannel = {
     id: string; name: string; host: string; revision: number; version: number;
     paused: boolean; reason: string | null; groups: number; configured: number; models: number;
@@ -278,7 +285,7 @@ export type AuditEvent = {
 
 export type GenerationSummary = {
     id: string; username: string; projectId: string | null; kind: "chat" | "text" | "image" | "video" | "audio";
-    model: string; scriptId: string; status: string; problem: string | null;
+    model: string; platform: boolean; scriptId: string; status: string; problem: string | null;
     createdAt: string; endedAt: string | null; requestId: string;
 };
 export const reviewStates = { pending:"待复核", verified:"已核实", restricted:"已限制展示" };
@@ -297,7 +304,7 @@ export type RecoveryItem = {
     id:string; action:keyof typeof recoveryActions | null; stamp:string|null; skip:string|null;
 };
 export type RecoveryList = {items:RecoveryItem[]; requestId:string};
-export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
+export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "platform" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
     taskId: string | null; projectTitle:string | null; projectDeleted:boolean;
     outputs: { id: string; ordinal: number; mime: string | null; review:keyof typeof reviewStates|null }[];
 };
