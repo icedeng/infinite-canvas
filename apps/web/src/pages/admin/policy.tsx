@@ -6,8 +6,8 @@ import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const path = "/admin/model-policies";
 const fields = [
-    ["allowHosts", "允许的域名", "留空时允许符合安全要求的公网 HTTPS 域名。"],
-    ["denyHosts", "禁止的域名", "禁止规则优先于允许规则。只填完整域名，不含路径和通配符。"],
+    ["allowHosts", "允许的主机", "留空时不额外限制主机。平台渠道支持内网 HTTPS 网关，个人渠道仍需使用公网 HTTPS 域名。"],
+    ["denyHosts", "禁止的主机", "禁止规则优先。两份名单均填写域名或 IP，不含协议、端口、路径或通配符。"],
     ["disabledModels", "停用的模型", "填写上游模型 ID，精确匹配所有渠道中的同名模型。"],
 ] as const;
 

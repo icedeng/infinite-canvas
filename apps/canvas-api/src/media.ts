@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import type { ModelTask } from "@infinite-canvas/shared/model-http";
 import type { QueuePolicy } from "@infinite-canvas/shared/wayvia";
-import { modelBase } from "./upstream.js";
+import { isModelHost } from "./upstream.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { connection } from "./channels.js";
 import { db, transaction } from "./db.js";
@@ -191,9 +191,7 @@ const queueChange = z.object({
         if (target==="all" || /^kind:(image|audio|video)$/.test(target)) return true;
         if (target.startsWith("model:")) return !!target.slice(6).trim();
         if (!target.startsWith("host:")) return false;
-        const host = target.slice(5);
-        try { return modelBase(`https://${host}`)===`https://${host}` && new URL(`https://${host}`).hostname===host; }
-        catch { return false; }
+        return isModelHost(target.slice(5));
     }),
     version:positive,paused:z.boolean(),accepting:z.boolean(),
 }).strict();

@@ -10,7 +10,7 @@ import { db, transaction } from "./db.js";
 import { account, admin, ApiError, recheck } from "./session.js";
 import { seal, unseal } from "./vault.js";
 import { checkSite, notifyMember } from "./site.js";
-import { checkPolicy, modelBase, operationSignal, readPolicy, upstream } from "./upstream.js";
+import { checkPolicy, isModelHost, modelBase, operationSignal, readPolicy, upstream, type ModelGateway } from "./upstream.js";
 
 export const channels = Router();
 export const policies = Router();
@@ -96,7 +96,7 @@ export async function connection(user: string, groupId: string, revision: number
         throw new ApiError(403, "未配置所选模型或调用方式");
     }
     checkPolicy(await readPolicy(client), channel.baseUrl, followVersion ? undefined : call?.model, followVersion ? undefined : call?.scriptId);
-    return { channelId:channel.id, host:new URL(channel.baseUrl).hostname, base: channel.baseUrl, version: row.version,
+    return { channelId:channel.id, host:new URL(channel.baseUrl).hostname, base: channel.baseUrl, version: row.version, platform: false,
         key: unseal(context(user, channel.id, group.id, channel.baseUrl), row.credential) };
 }
 
@@ -109,20 +109,19 @@ export function disconnected(res: Response) {
 channels.post("/models", async (req, res) => {
     const user = await account(req);
     const { groupId, format, revision } = z.object({ groupId: identifier, format: z.enum(["openai", "gemini"]), revision: z.number().int() }).strict().parse(req.body);
-    const { base, key } = await connection(user.id, groupId, revision);
-    await sendModelList(res, base, key, format === "gemini");
+    await sendModelList(res, await connection(user.id, groupId, revision), format === "gemini");
 });
 
 platformChannels.post("/models", async (req, res) => {
-    const { base, key } = await platformListAccess(req);
-    await sendModelList(res, base, key, false);
+    await sendModelList(res, await platformListAccess(req), false);
 });
 
-async function sendModelList(res: Response, base: string, key: string, gemini: boolean) {
+async function sendModelList(res: Response, gateway: ModelGateway, gemini: boolean) {
+    const { base, key } = gateway;
     const signal = operationSignal(config.CANVAS_LIST_SECONDS, disconnected(res));
     const endpoint = gemini ? `${/\/v1(?:beta)?$/i.test(base) ? base : `${base}/v1beta`}/models` : buildModelApiUrl(base, "/models");
     try {
-        const response = await upstream(new URL(endpoint), key, signal, undefined, gemini);
+        const response = await upstream(new URL(endpoint), gateway, signal, undefined, gemini);
         const data = z.object({ models: z.unknown(), data: z.unknown() }).parse(await json(response));
         const names = gemini ? z.array(z.object({ name: z.string() })).parse(data.models).map(item => item.name.replace(/^models\//, ""))
             : z.array(z.object({ id: z.string() })).parse(data.data).map(item => item.id);
@@ -212,9 +211,7 @@ policies.post("/channels", async (req,res) => {
 
 policies.post("/", async (req, res) => {
     await admin(req);
-    const hosts = z.array(z.string().trim().toLowerCase().refine(value => {
-        try { return modelBase(`https://${value}`) === `https://${value}`; } catch { return false; }
-    }));
+    const hosts = z.array(z.string().trim().toLowerCase().refine(isModelHost));
     const { password, ...input } = z.object({
         password: z.string().min(1),
         version: z.number().int().positive(), allowHosts: hosts, denyHosts: hosts,

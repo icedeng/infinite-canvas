@@ -8,13 +8,34 @@ import type { ModelPolicy } from "@infinite-canvas/shared/wayvia";
 import { db } from "./db.js";
 import { ApiError } from "./session.js";
 
-export function modelBase(value: string) {
-    const invalid = new ApiError(400, "渠道需使用公网 HTTPS 地址，不能包含凭据、查询参数或非标准端口");
-    if (!isPublicMediaUrl(value)) throw invalid;
+export type ModelGateway = { base: string; key: string; platform: boolean };
+
+const fakeIpRange = ipaddr.IPv4.parseCIDR("198.18.0.0/15");
+function allowedAddress(address: string, platform: boolean) {
+    const ip = ipaddr.process(address);
+    const range = ip.range();
+    return range === "unicast" || (platform && (range === "private" || range === "uniqueLocal"
+        || (ip.kind() === "ipv4" && ip.match(fakeIpRange))));
+}
+
+export function modelBase(value: string, platform = false) {
+    const invalid = new ApiError(400, platform
+        ? "平台渠道需使用 HTTPS 网关地址，不能包含凭据、查询参数或片段"
+        : "渠道需使用公网 HTTPS 地址，不能包含凭据、查询参数或非标准端口");
+    if (!URL.canParse(value)) throw invalid;
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.port || url.search || url.hash || url.hostname.endsWith(".")
-        || !/^[a-z0-9.-]+$/.test(url.hostname) || ipaddr.isValid(url.hostname)) throw invalid;
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || host.endsWith(".")) throw invalid;
+    if (!platform && (url.port || !isPublicMediaUrl(value))) throw invalid;
+    if (ipaddr.isValid(host) ? !platform || !allowedAddress(host, platform) : !/^[a-z0-9.-]+$/.test(host)) throw invalid;
     return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+export function isModelHost(host: string) {
+    try {
+        const base = `https://${host}`;
+        return modelBase(base, true) === base && new URL(base).hostname === host;
+    } catch { return false; }
 }
 
 export async function readPolicy(client: Pick<typeof db, "query"> = db) {
@@ -25,7 +46,7 @@ export async function readPolicy(client: Pick<typeof db, "query"> = db) {
 }
 
 export function checkPolicy(policy: ModelPolicy, base: string, model?: string, scriptId?: string) {
-    const host = new URL(modelBase(base)).hostname;
+    const host = new URL(base).hostname;
     if (policy.denyHosts.includes(host) || (policy.allowHosts.length && !policy.allowHosts.includes(host))
         || (model && policy.disabledModels.includes(model)) || (scriptId && policy.disabledScripts.includes(scriptId))) {
         throw new ApiError(403, "该渠道、模型或调用方式已被管理员停用");
@@ -38,28 +59,33 @@ export function operationSignal(seconds: number | undefined, disconnect: AbortSi
 }
 
 // 固定实际连接的地址，同时保留原域名用于 TLS 证书校验。禁止继承代理或跟随跳转。
-export async function upstream(url: URL, key: string | null, signal: AbortSignal, body?: object, gemini = false) {
-    if (key === null) {
+export async function upstream(url: URL, gateway: ModelGateway | null, signal: AbortSignal, body?: object, gemini = false) {
+    if (!gateway) {
         if (body || url.username || url.password || url.hash) throw new ApiError(400, "结果地址无效");
-        checkPolicy(await readPolicy(), url.origin);
-    } else modelBase(url.href);
+        checkPolicy(await readPolicy(), modelBase(url.origin));
+    } else {
+        // 仅管理员配置的网关可连接内网，不能将权限或密钥转交给上游返回的地址。
+        if (url.origin !== new URL(gateway.base).origin) throw new ApiError(403, "请求地址与渠道不匹配");
+        modelBase(url.href, gateway.platform);
+    }
     signal.throwIfAborted();
+    const host = url.hostname.replace(/^\[|\]$/g, "");
     const addresses = await Promise.race([
-        lookup(url.hostname, { all: true }),
+        lookup(host, { all: true }),
         once(signal, "abort").then(() => { throw signal.reason; }),
     ]);
-    if (!addresses.length || addresses.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
-        throw new ApiError(403, "模型服务地址不在允许的公网范围内");
+    if (!addresses.length || addresses.some(({ address }) => !allowedAddress(address, gateway?.platform ?? false))) {
+        throw new ApiError(403, gateway?.platform ? "平台网关解析到不可用的特殊地址，请检查 DNS" : "模型服务地址不在允许的公网范围内");
     }
     signal.throwIfAborted();
     const form = body instanceof FormData ? new Response(body) : null;
     const data = form ? Buffer.from(await form.arrayBuffer()) : body ? JSON.stringify(body) : undefined;
     const req = request({
-        hostname: addresses[0].address, servername: url.hostname, agent: false, signal,
+        hostname: addresses[0].address, port: url.port || undefined, servername: ipaddr.isValid(host) ? undefined : host, agent: false, signal,
         path: url.pathname + url.search, method: body ? "POST" : "GET",
         headers: {
             Host: url.host, "Content-Type": form?.headers.get("content-type") ?? "application/json",
-            ...(key === null ? {} : gemini ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` }),
+            ...(!gateway ? {} : gemini ? { "x-goog-api-key": gateway.key } : { Authorization: `Bearer ${gateway.key}` }),
         },
     });
     const response = once(req, "response");

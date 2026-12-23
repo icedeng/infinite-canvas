@@ -28,7 +28,7 @@ function QueueControl() {
     const [pending,setPending] = useState(false);
     const target = scope==="host" ? `host:${value.trim().toLowerCase()}` : scope==="model" ? `model:${value.trim()}` : scope;
     const rule = draft ?? (scope==="all" ? state : state?.rules[target]) ?? { accepting:true,paused:false };
-    const labels:Record<string,string> = { all:"全站媒体", "kind:image":"图片", "kind:video":"视频", "kind:audio":"音频", host:"供应商域名", model:"模型 ID" };
+    const labels:Record<string,string> = { all:"全站媒体", "kind:image":"图片", "kind:video":"视频", "kind:audio":"音频", host:"供应商主机", model:"模型 ID" };
     function title(key:string) {
         return labels[key] ?? `${labels[key.split(":")[0]]} · ${key.slice(key.indexOf(":")+1)}`;
     }
@@ -87,7 +87,7 @@ function QueueControl() {
                         {Object.entries(labels).map(([key,label]) => <option value={key} key={key}>{label}</option>)}
                     </select>
                     {(scope==="host" || scope==="model") && <Input className="w-auto max-w-full" value={value} required aria-label={labels[scope]}
-                        placeholder={scope==="host" ? "完整域名，不含路径" : "完整模型 ID"} onChange={event => { setValue(event.target.value); setDraft(undefined); }} />}
+                        placeholder={scope==="host" ? "域名或 IP，不含端口" : "完整模型 ID"} onChange={event => { setValue(event.target.value); setDraft(undefined); }} />}
                     <div className="flex flex-wrap gap-4">
                         <label className="flex items-center gap-2"><input name="accepting" type="checkbox" checked={rule.accepting} onChange={event => setDraft({ ...rule,accepting:event.target.checked })} />接收新任务</label>
                         <label className="flex items-center gap-2"><input name="paused" type="checkbox" checked={rule.paused} onChange={event => setDraft({ ...rule,paused:event.target.checked })} />暂停领取</label>
@@ -171,8 +171,8 @@ function TaskList() {
                 <label key={name} className={`grid gap-1.5 text-sm ${name === "id" ? "col-span-2" : ""}`}>{title}
                     <Input name={name} className="h-11" defaultValue={params.get(name) ?? ""} placeholder={`完整${title}`} />
                 </label>)}
-            <label className="grid min-w-0 gap-1.5 text-sm">供应商域名
-                <Input name="host" className="h-11" defaultValue={params.get("host") ?? ""} placeholder="完整域名" />
+            <label className="grid min-w-0 gap-1.5 text-sm">供应商主机
+                <Input name="host" className="h-11" defaultValue={params.get("host") ?? ""} placeholder="域名或 IP，不含端口" />
             </label>
             {Object.entries({ source:{platform:"平台",personal:"个人"},script:cloudScriptLabels,kind: types, status: states }).map(([name, values]) =>
                 <label key={name} className="grid min-w-0 gap-1.5 text-sm">{name === "source" ? "模型来源" : name === "kind" ? "生成类型" : name==="script" ? "调用协议" : "任务状态"}

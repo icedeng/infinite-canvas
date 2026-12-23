@@ -60,7 +60,8 @@ function ChannelForm({ channel, onClose, onSaved }: {
                 <fieldset disabled={busy} className="grid min-w-0 gap-4">
                     <label className={field}>渠道名称<Input name="name" required defaultValue={channel?.name} placeholder="用户可见的名称" /></label>
                     <label className={field}>服务地址<Input name="baseUrl" type="url" required defaultValue={channel?.baseUrl}
-                        placeholder="https://api.example.com/v1" onChange={() => setChoices(undefined)} /></label>
+                        placeholder="https://api.example.com/v1" onChange={() => setChoices(undefined)} />
+                        <span className="text-xs text-muted-foreground">支持公网和内网 HTTPS 网关，可指定端口。请确保服务器能访问该地址并信任其证书。</span></label>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <label className={field}>API Key<Input name="apiKey" type="password" required={!channel} autoComplete="new-password"
                             onChange={() => setChoices(undefined)} placeholder={channel ? "留空保留，换地址须重填" : "仅保存在服务端"} /></label>

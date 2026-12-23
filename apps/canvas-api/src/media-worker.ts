@@ -135,8 +135,8 @@ async function archive(job: Job, signal: AbortSignal, originals: (Buffer | undef
                     if (!data && source) {
                         let result: IncomingMessage;
                         if (source === "content" && job.remote_id) {
-                            const { base,key } = await credentials(job);
-                            result = await upstream(new URL(buildModelApiUrl(base,`/videos/${job.remote_id}/content`)), key, signal);
+                            const gateway = await credentials(job);
+                            result = await upstream(new URL(buildModelApiUrl(gateway.base,`/videos/${job.remote_id}/content`)), gateway, signal);
                         } else {
                             const url = new URL(unseal(`${job.task_id}:${ordinal}`,source));
                             result = await upstream(url,null,signal);
@@ -183,7 +183,8 @@ async function execute(job: Job, signal: AbortSignal) {
     const sources: string[] = [];
     try {
         const request = job.remote_id ? null : await prepare(job,signal);
-        const { base,key } = await credentials(job);
+        const gateway = await credentials(job);
+        const { base,key } = gateway;
         const endpoint = (path: string) => new URL(buildModelApiUrl(base,path));
         if (request) {
             const p = await profile(job.profile_id);
@@ -215,7 +216,7 @@ async function execute(job: Job, signal: AbortSignal) {
                 job.status = "running";
             });
             if (job.status !== "running") return;
-            const response = await upstream(endpoint(request.path),key,signal,request.body);
+            const response = await upstream(endpoint(request.path),gateway,signal,request.body);
             if (input.kind === "audio") {
                 sources.push("");
                 originals.push(await bytes(response,uploadLimit));
@@ -235,7 +236,7 @@ async function execute(job: Job, signal: AbortSignal) {
                 }
             }
         } else {
-            const data = await payload(await upstream(endpoint(`/videos/${job.remote_id}`),key,signal));
+            const data = await payload(await upstream(endpoint(`/videos/${job.remote_id}`),gateway,signal));
             const state = data.data ?? data;
             if (["failed","cancelled"].includes(state.status)) return release(job,"failed","上游视频任务失败或已取消");
             const url = state.video_url ?? state.result_url ?? state.url ?? state.content?.video_url ?? state.content?.url;

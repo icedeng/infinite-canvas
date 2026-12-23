@@ -109,7 +109,7 @@ models.post(["/execute", "/chat"], async (req, res) => {
     const signal = operationSignal(config.CANVAS_TEXT_SECONDS, closed);
     const responses = input.scriptId === "openai-text";
     const body = await requestBody(input, user.id);
-    const { task, base, key } = await transaction(async client => {
+    const { task, channel } = await transaction(async client => {
         const owner = await account(req,client);
         const kind = agent ? "chat" : "text";
         await checkGeneration(client,owner.id,kind);
@@ -119,14 +119,15 @@ models.post(["/execute", "/chat"], async (req, res) => {
                 SELECT 1 FROM canvas.projects WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL) RETURNING id`,
         [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId,channel.channelId,channel.host]);
         if (!task) throw new ApiError(404, "画布不存在");
-        return { task, ...channel };
+        return { task, channel };
     });
+    const { base, key } = channel;
     const url = new URL(buildModelApiUrl(base, responses ? "/responses" : "/chat/completions"));
     res.set("X-Canvas-Task", task.id);
     let output = "";
     let complete = false;
     try {
-        const response = await upstream(url, key, signal, body);
+        const response = await upstream(url, channel, signal, body);
         if (!body.stream) {
             const result = JSON.parse(JSON.stringify(await json(response)).replaceAll(key, "[已隐藏]"));
             if (result.error) throw new ApiError(502, "上游未完成回复");

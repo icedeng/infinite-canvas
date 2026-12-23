@@ -30,13 +30,13 @@ platformChannels.get("/", async (req, res) => {
 export async function platformListAccess(req: Request) {
     const { id, revision, baseUrl, apiKey, password } = access.parse(req.body);
     await recheck(req, password);
-    const base = modelBase(baseUrl);
+    const base = modelBase(baseUrl, true);
     checkPolicy(await readPolicy(), base);
-    if (apiKey) return { base, key: apiKey };
+    if (apiKey) return { base, key: apiKey, platform: true };
     const { rows: [saved] } = await db.query(`SELECT credential FROM canvas.platform_channels WHERE id=$1 AND revision=$2 AND base_url=$3`,
         [id, revision, base]);
     if (!saved || !id) throw new ApiError(400, "请填写当前服务地址对应的 API Key，或刷新后重试");
-    return { base, key: unseal(context(id, base), saved.credential) };
+    return { base, key: unseal(context(id, base), saved.credential), platform: true };
 }
 
 platformChannels.post("/", async (req, res) => {
@@ -44,7 +44,7 @@ platformChannels.post("/", async (req, res) => {
     await recheck(req, input.password);
     const { name, enabled, models, apiKey, revision } = input;
     const id = input.id ?? randomUUID();
-    const base = modelBase(input.baseUrl);
+    const base = modelBase(input.baseUrl, true);
     if (new Set(models.map(model => model.name)).size !== models.length) throw new ApiError(400, "同一渠道的模型名称不能重复");
     const saved = await transaction(async client => {
         const actor = await admin(req, client);
@@ -107,6 +107,6 @@ export async function platformConnection(groupId: string, revision: number | und
             scriptCapabilities[m.scriptId] === (call.kind ?? "text"))) throw new ApiError(403, "平台未开放该模型或调用方式");
     }
     checkPolicy(await readPolicy(client), row.baseUrl, followVersion ? undefined : call.model, followVersion ? undefined : call.scriptId);
-    return { channelId: groupId, host: new URL(row.baseUrl).hostname, base: row.baseUrl, version: row.version,
+    return { channelId: groupId, host: new URL(row.baseUrl).hostname, base: row.baseUrl, version: row.version, platform: true,
         key: unseal(context(id, row.baseUrl), row.credential) };
 }
