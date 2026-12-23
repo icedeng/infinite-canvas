@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { securitySettings,type RegistrationMode,type SecurityPolicy } from "@infinite-canvas/shared/wayvia";
+import { acceptsRegistrationCode, securitySettings,type RegistrationMode,type SecurityPolicy } from "@infinite-canvas/shared/wayvia";
 import { canvasApi,errorMessage } from "@/lib/canvas-api";
 import { RegistrationCodes } from "./security/registration-codes";
 
@@ -11,6 +11,7 @@ const modes: Record<RegistrationMode, [string, string]> = {
     closed: ["不开放注册", "隐藏自助注册入口。"],
     code: ["邀请码注册", "凭有效邀请码注册后即可登录。"],
     approval: ["审批注册", "用户提交申请，管理员通过后才能登录。"],
+    mixed: ["混合注册", "有邀请码直接注册，未填邀请码则提交审批。"],
 };
 export function SecurityPage() {
     const [policy,setPolicy] = useState<SecurityPolicy>();
@@ -39,13 +40,13 @@ export function SecurityPage() {
     return <main className="mx-auto w-full max-w-4xl px-5 py-8 sm:px-10 sm:py-12">
         <h1 className="text-2xl font-semibold">账号安全</h1>
         {policy && <form className="mt-6 space-y-6 text-sm" onSubmit={save}>
-            <fieldset id="registration" className="grid gap-4 border-t pt-5 sm:grid-cols-3">
+            <fieldset id="registration" className="grid gap-4 border-t pt-5 sm:grid-cols-2">
                 <legend className="pr-3 text-lg font-semibold">自助注册</legend>
                 {Object.entries(modes).map(([key, [label, detail]]) => <label key={key} className="flex cursor-pointer items-start gap-2">
                     <input className="mt-1 accent-primary" type="radio" name="registration" value={key} defaultChecked={(policy.settings.registration ?? "closed") === key} />
                     <span className="grid gap-1 font-medium">{label}<span className="font-normal leading-5 text-muted-foreground">{detail}</span></span>
                 </label>)}
-                <p className="leading-6 sm:col-span-3">确认更新后生效。切换方式保留已有账号、待审批申请和邀请码。管理员仍可单独发送激活链接。<br />
+                <p className="leading-6 sm:col-span-2">确认更新后生效。切换方式保留已有账号、待审批申请和邀请码。管理员仍可单独发送激活链接。<br />
                     <a className="underline underline-offset-4" href="#codes">管理邀请码</a>
                     <a className="ml-4 underline underline-offset-4" href="/admin/users?status=reviewing">查看待审批申请</a>
                 </p>
@@ -72,6 +73,6 @@ export function SecurityPage() {
             </div>
         </form>}
         {error && <p role="alert" className="mt-5 text-destructive">{error}</p>}
-        {policy && <RegistrationCodes enabled={policy.settings.registration === "code"} />}
+        {policy && <RegistrationCodes enabled={acceptsRegistrationCode(policy.settings.registration)} />}
     </main>;
 }

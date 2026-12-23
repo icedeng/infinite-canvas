@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { securitySettings,type SecuritySettings } from "@infinite-canvas/shared/wayvia";
+import { acceptsRegistrationCode, securitySettings,type SecuritySettings } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { db,transaction } from "./db.js";
 import { admin,ApiError,digest,recheck,token } from "./session.js";
@@ -46,7 +46,7 @@ security.post("/codes", async (req, res) => {
                 WHERE id=$1 AND revoked_at IS NULL AND used<max_uses`, [id]);
             if (!revoked.rowCount) throw new ApiError(409, "邀请码已失效，请刷新列表");
         } else {
-            if ((await effectiveSecurity(client)).registration !== "code") throw new ApiError(409, "请先启用邀请码注册");
+            if (!acceptsRegistrationCode((await effectiveSecurity(client)).registration)) throw new ApiError(409, "请先启用邀请码注册或混合注册");
             code = token();
             const { rows } = await client.query(`INSERT INTO canvas.registration_codes (digest,hint,max_uses)
                 VALUES ($1,$2,$3) RETURNING id`, [digest(code), code.slice(-6), input.maxUses]);

@@ -120,8 +120,9 @@ export type ModelPolicy = {
 };
 
 export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u);
-export const registrationMode = z.enum(["closed", "code", "approval"]);
+export const registrationMode = z.enum(["closed", "code", "approval", "mixed"]);
 export type RegistrationMode = z.infer<typeof registrationMode>;
+export const acceptsRegistrationCode = (mode?: RegistrationMode) => mode === "code" || mode === "mixed";
 export type RegistrationCode = {
     id: string; hint: string; createdAt: string; maxUses: number; used: number; revoked: boolean;
 };

@@ -29,7 +29,7 @@ export function RegistrationCodes({ enabled }: { enabled: boolean }) {
             <Button variant="ghost" aria-label="刷新邀请码" disabled={loading} onClick={() => void refresh()}><RefreshCw className={loading ? "animate-spin motion-reduce:animate-none" : ""} /></Button>
             <Button variant="outline" disabled={!enabled || loading} onClick={() => setTarget("create")}><Plus />生成邀请码</Button>
         </div>
-        <p className="leading-6 text-muted-foreground">{enabled ? "每成功注册一个账号扣一次，次数用完或撤销后失效。点击尾号查看使用记录。" : "请先选择「邀请码注册」并确认更新安全策略。重新启用后，未撤销且有剩余次数的码可继续使用。"}</p>
+        <p className="leading-6 text-muted-foreground">{enabled ? "每成功注册一个账号扣一次，次数用完或撤销后失效。点击尾号查看使用记录。" : "请先选择「邀请码注册」或「混合注册」并确认更新安全策略。重新启用后，未撤销且有剩余次数的码可继续使用。"}</p>
         {failure ? <p role="alert" className="text-destructive">{failure}</p> : <ul className="divide-y border-y">
             {items.map(item => {
                 const remaining = item.maxUses - item.used;

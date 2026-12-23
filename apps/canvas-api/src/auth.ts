@@ -15,11 +15,12 @@ const invalidLink = () => new ApiError(400, "链接已过期、已使用或已�
 auth.get("/me", async (req, res) => { res.json(await account(req)); });
 
 auth.post("/register", async (req, res) => {
-    const input = z.discriminatedUnion("mode", [
-        z.object({ mode: z.literal("code"), username: accountName, password, code: z.string().trim().min(1) }).strict(),
-        z.object({ mode: z.literal("approval"), username: accountName, password }).strict(),
-    ]).parse(req.body);
-    const key = input.mode === "code" ? digest(input.code) : null;
+    const input = z.object({
+        mode: z.enum(["code", "approval", "mixed"]), username: accountName, password, code: z.string().trim().optional(),
+    }).strict().parse(req.body);
+    if (input.mode === "code" && !input.code) throw new ApiError(400, "请输入邀请码");
+    if (input.mode === "approval" && input.code) throw new ApiError(400, "当前仅接受审批注册");
+    const key = input.code ? digest(input.code) : null;
     const changed = new ApiError(409, "注册方式已变更，请刷新页面后重试");
     const invalidCode = new ApiError(400, "邀请码无效、已撤销或次数已用完");
     // 先拒绝关闭注册和无效码，避免无效请求触发密码计算。提交时重新锁定策略并扣次。
