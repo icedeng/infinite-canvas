@@ -158,7 +158,8 @@ export async function sourceData(source: PlatformSource, signal: AbortSignal, lo
         case "standard": return JSON.parse(await load(url, signal));
         case "community": return community.parse(JSON.parse(await load(url, signal))).map(item => {
             const origin = item.source_url || item.source || "";
-            const category = item.category || item.nativeCategoryCn || item.nativeCategory || item.categories?.[0];
+            // ImagePromptHub 部分分类截掉了表情的首个编码单元，孤立代理项无法写入 JSONB。
+            const category = item.category || item.nativeCategoryCn || item.nativeCategory?.replace(/\p{Surrogate}/gu, "").trim() || item.categories?.[0];
             return {
                 id: item.id, title: item.title || [category, item.author, item.id].filter(Boolean).join(" · "),
                 prompt: item.prompt, author: item.author, description: item.description || item.note, language: item.language,
