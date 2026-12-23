@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { acceptsRegistrationCode, accountName, type RegistrationMode, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
-import { canvasApi, errorMessage } from "@/lib/canvas-api";
+import { acceptsRegistrationCode, accountName, type RegistrationCaptcha, type RegistrationMode, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 
 export function AccountForm({ activation, token, registration }: { activation: boolean; token: string; registration?: RegistrationMode }) {
     const [error, setError] = useState("");
@@ -11,6 +11,9 @@ export function AccountForm({ activation, token, registration }: { activation: b
     const [result, setResult] = useState<{ username: string; message: string }>();
     const [signup, setSignup] = useState<Exclude<RegistrationMode, "closed">>();
     const [code, setCode] = useState("");
+    const [challenge, setChallenge] = useState<RegistrationCaptcha>();
+    const [imageError, setImageError] = useState("");
+    const [revision, setRevision] = useState(0);
     const setup = activation && !result;
     const newPassword = setup || !!signup;
     const openMode = registration === "closed" ? undefined : registration;
@@ -23,6 +26,19 @@ export function AccountForm({ activation, token, registration }: { activation: b
         : signup ? "输入管理员提供的邀请码，注册成功后即可登录。"
         : result?.message ?? (registration === "closed" ? "暂不开放自助注册。已收到邀请的用户请打开激活链接。" : "使用已有账号和密码登录。");
 
+    useEffect(() => {
+        setChallenge(undefined);
+        setImageError("");
+        if (!signup || changed) return;
+        const controller = new AbortController();
+        void canvasApi<RegistrationCaptcha>("/auth/registration-captcha", {}, controller.signal).then(data => {
+            if (!controller.signal.aborted) setChallenge(data);
+        }, reason => {
+            if (!controller.signal.aborted) setImageError(errorMessage(reason));
+        });
+        return () => controller.abort();
+    }, [signup, changed, revision]);
+
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (pending || changed) return;
@@ -32,6 +48,7 @@ export function AccountForm({ activation, token, registration }: { activation: b
         if (!password.trim()) return setError("请输入密码");
         if (signup && !accountName.safeParse(input.get("username")).success) return setError("账号可使用中文、字母、数字及 _.@-");
         if (signup === "code" && !code.trim()) return setError("请输入邀请码");
+        if (signup && (!challenge || !String(input.get("captcha") ?? "").trim())) return setError("请输入图形验证码");
         if (newPassword && password !== input.get("confirm")) return setError("两次密码不同，请重新确认");
         setError("");
         setPending(true);
@@ -39,9 +56,10 @@ export function AccountForm({ activation, token, registration }: { activation: b
             if (setup) {
                 const user = await canvasApi<{ username: string }>("/auth/activate", { token, password });
                 setResult({ username: user.username, message: "密码已设置，请使用新密码登录。" });
-            } else if (signup) {
+            } else if (signup && challenge) {
                 const user = await canvasApi<{ username: string; status: "active" | "reviewing" }>("/auth/register", {
                     mode: signup, username: input.get("username"), password, code: code.trim() || undefined,
+                    captchaId: challenge.id, captcha: input.get("captcha"),
                 });
                 setCode("");
                 setSignup(undefined);
@@ -54,7 +72,13 @@ export function AccountForm({ activation, token, registration }: { activation: b
                 if (allowed || management) location.reload();
                 else location.replace("/");
             }
-        } catch (reason) { setError(errorMessage(reason)); }
+        } catch (reason) {
+            setError(errorMessage(reason));
+            if (signup && reason instanceof CanvasApiError && reason.status === 429) {
+                setChallenge(undefined);
+                setImageError("请在等待结束后点击「换一张」获取新验证码。");
+            } else if (signup) setRevision(value => value + 1);
+        }
         finally { setPending(false); }
     }
 
@@ -69,9 +93,23 @@ export function AccountForm({ activation, token, registration }: { activation: b
                 </label>}
                 <label className="grid gap-2 font-medium">{setup ? "新密码" : "密码"}<Input className="h-11" name="password" type="password" required autoComplete={newPassword ? "new-password" : "current-password"} /></label>
                 {newPassword && <label className="grid gap-2 font-medium">确认密码<Input className="h-11" name="confirm" type="password" required autoComplete="new-password" /></label>}
-                {signup && <p className="text-sm text-muted-foreground">管理员可查看生成任务及其输出。</p>}
+                {signup && !changed && <div className="grid gap-2">
+                    <div className="flex items-center justify-between">
+                        <label className="font-medium" htmlFor="registration-captcha">图形验证码</label>
+                        <Button type="button" variant="ghost" size="sm" disabled={pending || (!challenge && !imageError)} onClick={() => {
+                            setError("");
+                            setRevision(value => value + 1);
+                        }}><RefreshCw />换一张</Button>
+                    </div>
+                    {imageError ? <p role="alert" className="text-sm text-destructive">{imageError}</p> : <div className="flex items-center gap-3">
+                        <Input key={challenge?.id} id="registration-captcha" className="h-11 min-w-0" name="captcha" required autoComplete="off" spellCheck={false} placeholder="不区分大小写" disabled={!challenge} />
+                        {challenge ? <img className="w-36 shrink-0 rounded-md border" src={challenge.image} alt="注册验证码，无法辨认时请换一张" />
+                            : <span role="status" className="w-36 shrink-0 text-center text-sm text-muted-foreground">正在获取…</span>}
+                    </div>}
+                    <p className="text-sm text-muted-foreground">管理员可查看生成任务及其输出。</p>
+                </div>}
                 {(changed || error) && <p role="alert" className="text-destructive">{changed ? "注册方式已变更，请返回登录页。" : error}</p>}
-                <Button className="h-11 w-full" type="submit" disabled={pending || changed}>{setup ? "保存密码" : applying ? "提交申请" : signup ? "直接注册" : "登录"}{pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <ArrowRight />}</Button>
+                <Button className="h-11 w-full" type="submit" disabled={pending || changed || (!!signup && !challenge)}>{setup ? "保存密码" : applying ? "提交申请" : signup ? "直接注册" : "登录"}{pending ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <ArrowRight />}</Button>
             </form>
             {!activation && (signup || openMode) && <Button variant="link" className="mt-3 w-full" disabled={pending} onClick={() => {
                 setError("");

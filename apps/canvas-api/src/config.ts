@@ -7,6 +7,7 @@ export const config = z.object({
         return url.origin === value && (url.protocol === "https:" || ["http://localhost", "http://127.0.0.1"].includes(`${url.protocol}//${url.hostname}`));
     }),
     CANVAS_PORT: z.coerce.number().int().positive(),
+    CANVAS_REGISTRATION_PROXY: z.literal("caddy").optional(),
     CANVAS_INVITE_SECONDS: seconds,
     CANVAS_RESET_SECONDS: seconds,
     CANVAS_SESSION_SECONDS: seconds,

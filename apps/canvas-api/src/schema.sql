@@ -55,6 +55,19 @@ CREATE TABLE IF NOT EXISTS canvas.login_attempts (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS login_expiry ON canvas.login_attempts(expires_at);
+CREATE TABLE IF NOT EXISTS canvas.registration_attempts (
+    identity text PRIMARY KEY,
+    attempts bigint NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS registration_expiry ON canvas.registration_attempts(expires_at);
+CREATE TABLE IF NOT EXISTS canvas.registration_captchas (
+    digest text PRIMARY KEY,
+    source text NOT NULL,
+    answer text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS captcha_expiry ON canvas.registration_captchas(expires_at);
 ALTER TABLE canvas.sessions ADD COLUMN IF NOT EXISTS public_id uuid NOT NULL DEFAULT gen_random_uuid();
 CREATE UNIQUE INDEX IF NOT EXISTS session_public_id ON canvas.sessions(public_id);
 CREATE TABLE IF NOT EXISTS canvas.audit_logs (
@@ -442,7 +455,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-registration-1'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-registration-2'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,

@@ -44,15 +44,20 @@ pnpm --filter @infinite-canvas/canvas-api start
 
 ## 账号安全
 
-升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-registration-1`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，再同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
+升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-registration-2`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，`canvas.registration_attempts` 的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限及 `canvas.registration_captchas` 的 `SELECT`、`INSERT`、`DELETE` 权限。按锁文件安装依赖，同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
 
 在 `/admin/security` 选择自助注册方式，输入管理员密码并确认更新。切换只影响新注册，已有账号、定向激活链接和待审批申请保留。自助注册只创建普通账号。只读维护期间不能提交注册。
 
 - **不开放注册**（默认）隐藏自助入口，服务端拒绝注册。管理员仍可在 `/admin/users` 发送定向邀请。
 - **邀请码注册** 启用后在同页生成邀请码，逐码填写可使用次数。完整码只显示一次，库中保存摘要及尾号。每成功注册一个账号扣一次，次数用完或撤销后失效。切换到其他方式会暂停使用，重新启用后按剩余次数继续。点击尾号查看生成、使用和撤销记录。邀请码不受一次性邀请链接有效期控制。
 - **审批注册** 用户自行设置账号和密码。管理员在 `/admin/users?status=reviewing` 核实申请人身份，验证管理员密码后通过或拒绝。待审批和已拒绝账号不能登录，输入正确密码时可看到审批状态。拒绝后保留账号名，重新邀请会清除申请时的密码，受邀人须使用新链接设置密码。
+- **混合注册** 填写有效邀请码可直接注册，留空则提交审批。填写无效、已撤销或已用完的邀请码会提示错误，不会转成申请。
 
-审批模式允许匿名提交申请，账号名不代表已验证的身份。对外开放前请在入口层配置注册流量保护，登录尝试限制只作用于登录。
+所有自助注册使用一次性图形验证码。`POST /auth/registration-captcha` 返回图片与随机标识，`POST /auth/register` 提交 `captchaId` 和 `captcha`。验证码绑定来源 IP，不区分大小写，默认 300 秒有效。进入校验后即作废，答错、重名或邀请码无效都需换新图。数据库只保留标识、答案和来源的摘要，到期记录随请求清理。
+
+在「账号安全 → 注册防护」调整验证码有效期、统计窗口和次数。每个 IP 默认每 600 秒最多取图 20 次、提交 5 次，两个窗口分别从首次请求起计时，成功与失败均计数。超限返回 429 和 `Retry-After` 秒数，到期恢复。保存策略保留注册计数和已有到期时间。登录与定向邀请不占用注册次数。
+
+本机开发默认按直连地址统计，忽略转发头。共享出口和本机代理后的用户可能共用限额。部署模板设置 `CANVAS_REGISTRATION_PROXY=caddy`，只接受可信回环代理覆盖写入的 `X-Canvas-Client-IP`，来源缺失或无效时拒绝自助注册。请同时更新 [Caddy 配置](../../deploy/wayvia/README.md)。图形验证码不能核实真实身份，审批前仍需核对申请人，公网入口应另行防护分布式流量。
 
 从 `/admin/users` 的「批量操作」按行录入登录名。预览标出格式错误、重复项、已存在或不存在的账号及分组未变化的账号。确认时只提交可处理项，重新验证管理员密码。若待处理账号或相关策略已变化，整个事务回滚，重新预览后再提交。通过结果页的请求 ID 可追溯各账号的操作。
 

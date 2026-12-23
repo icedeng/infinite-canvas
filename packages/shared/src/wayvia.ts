@@ -127,8 +127,11 @@ export type RegistrationCode = {
     id: string; hint: string; createdAt: string; maxUses: number; used: number; revoked: boolean;
 };
 const seconds = z.number().int().positive().safe();
+export const defaultRegistrationGuard = { lifetime: 300, window: 600, images: 20, attempts: 5 };
+export type RegistrationCaptcha = { id: string; image: string };
 export const securitySettings = z.object({
     registration:registrationMode.optional(),
+    registrationGuard: z.object({ lifetime: seconds, window: seconds, images: seconds, attempts: seconds }).strict().optional(),
     invite:seconds.optional(),reset:seconds.optional(),session:seconds.optional(),
     protection:z.object({ attempts:seconds,window:seconds }).strict().optional(),
 }).strict();

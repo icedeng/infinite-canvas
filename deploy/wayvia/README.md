@@ -13,6 +13,7 @@ Compose 将 `pending-media` 独立命名卷挂到 `/var/lib/wayvia/pending-media
 
 ## 共享 Caddy 与 Cloudflare
 
+- 更新 Compose 前先应用本目录 Caddyfile 的 `header_up X-Canvas-Client-IP` 配置。只允许经核对的 Cloudflare 网段回源，由 Caddy 使用 `CF-Connecting-IP` 覆盖客户端自带的同名内部头。禁止其他入口直达 API 或透传用户提供的 `X-Canvas-Client-IP`。Compose 启用 `CANVAS_REGISTRATION_PROXY=caddy` 后，缺失或无效的来源地址会让取图和注册返回 503。发布时用不同出口检查限额独立，并确认超限响应带 `Retry-After`。
 - 确认现有 Caddy 能访问宿主机回环地址。仅在共享实例配置中导入本目录的站点块。先备份已有配置和挂载信息，首次增加挂载需要维护窗口重建共享容器。不得替换其他站点或同时启动第二个监听公网端口的代理。
 - 向 Caddy 单独提供 `CANVAS_PORT`、`CANVAS_CERT_FILE`、`CANVAS_KEY_FILE` 和 `CANVAS_CF_RANGES`。证书与私钥路径均指向 Caddy 容器内只读文件，须覆盖 `canvas.wayvia.dev`。来源范围使用经核对的 Cloudflare 官方 IPv4 和 IPv6 网段，以空格分隔。仅依据直接连接地址限制来源。执行配置校验，缺少来源范围、证书或端口时停止发布。
 - 域名保持代理，使用严格校验的 HTTPS 回源。为该域名的 `/api/*`、HTML、`/config.js` 和所有应用路由设置绕过缓存，检查其他规则与 Worker 不覆盖。仅对带内容摘要的静态资源另行配置缓存。保留 Cookie、Origin 与 SSE 连续响应。不要给站点配置固定 `/v1` 上游或 API 自动重试。

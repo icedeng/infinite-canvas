@@ -18,6 +18,7 @@ services:
       - ${CANVAS_ENV_FILE:?请指定运行环境文件}
     environment:
       CANVAS_ORIGIN: https://canvas.wayvia.dev
+      CANVAS_REGISTRATION_PROXY: caddy
       CANVAS_MASTER_KEY_FILE: /run/secrets/canvas_master
       CANVAS_PENDING_DIR: /var/lib/wayvia/pending-media
     volumes:

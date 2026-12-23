@@ -6,6 +6,7 @@ import { effectiveSecurity,reserveAttempt } from "./security.js";
 import { audit, db, transaction } from "./db.js";
 import { account, ApiError, digest, sessionId, setSession, token } from "./session.js";
 import { checkSite } from "./site.js";
+import { issueCaptcha, verifyCaptcha } from "./registration-guard.js";
 
 export const auth = Router();
 const password = z.string().refine(value => !!value.trim());
@@ -13,10 +14,13 @@ const anonymousHash = await hash(token());
 const invalidLink = () => new ApiError(400, "链接已过期、已使用或已撤销，请联系管理员重新发送");
 
 auth.get("/me", async (req, res) => { res.json(await account(req)); });
+auth.post("/registration-captcha", issueCaptcha);
 
 auth.post("/register", async (req, res) => {
+    await verifyCaptcha(req, res);
     const input = z.object({
         mode: z.enum(["code", "approval", "mixed"]), username: accountName, password, code: z.string().trim().optional(),
+        captchaId: z.string(), captcha: z.string(),
     }).strict().parse(req.body);
     if (input.mode === "code" && !input.code) throw new ApiError(400, "请输入邀请码");
     if (input.mode === "approval" && input.code) throw new ApiError(400, "当前仅接受审批注册");

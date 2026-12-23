@@ -13,6 +13,7 @@ canvas.wayvia.dev {
 	@api path /api/canvas /api/canvas/*
 	handle @api {
 		reverse_proxy 127.0.0.1:{$CANVAS_PORT} {
+			header_up X-Canvas-Client-IP {http.request.header.CF-Connecting-IP}
 			header_down Cache-Control "private, no-store"
 		}
 	}
