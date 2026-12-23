@@ -4,14 +4,14 @@ import { z } from "zod";
 import { securitySettings,type SecuritySettings } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { db,transaction } from "./db.js";
-import { admin,ApiError,recheck } from "./session.js";
+import { admin,ApiError,digest,recheck,token } from "./session.js";
 
 export const security = Router();
 const defaults = { invite:config.CANVAS_INVITE_SECONDS,reset:config.CANVAS_RESET_SECONDS,session:config.CANVAS_SESSION_SECONDS };
 
 export async function effectiveSecurity(client:PoolClient) {
     const { rows:[row] } = await client.query<{settings:SecuritySettings}>("SELECT settings FROM canvas.security_policy FOR SHARE");
-    return { ...defaults,...row.settings };
+    return { ...defaults,registration:"closed" as const,...row.settings };
 }
 
 security.get("/",async (req,res) => {
@@ -21,6 +21,42 @@ security.get("/",async (req,res) => {
         (SELECT count(*)::int FROM canvas.invitations WHERE expires_at>now() AND used_at IS NULL AND revoked_at IS NULL) AS invitations
         FROM canvas.security_policy`);
     res.json({ ...row,defaults });
+});
+
+security.get("/codes", async (req, res) => {
+    await admin(req);
+    const { rows } = await db.query(`SELECT id, hint, created_at AS "createdAt", max_uses::float8 AS "maxUses",
+        used::float8 AS used, revoked_at IS NOT NULL AS revoked FROM canvas.registration_codes ORDER BY created_at DESC`);
+    res.json(rows);
+});
+
+security.post("/codes", async (req, res) => {
+    const input = z.union([
+        z.object({ maxUses: z.number().int().positive().safe(), password: z.string().min(1) }).strict(),
+        z.object({ revoke: z.string().uuid(), password: z.string().min(1) }).strict(),
+    ]).parse(req.body);
+    await recheck(req, input.password);
+    const result = await transaction(async client => {
+        const actor = await admin(req, client);
+        let code: string | undefined;
+        let id: string;
+        if ("revoke" in input) {
+            id = input.revoke;
+            const revoked = await client.query(`UPDATE canvas.registration_codes SET revoked_at=now()
+                WHERE id=$1 AND revoked_at IS NULL AND used<max_uses`, [id]);
+            if (!revoked.rowCount) throw new ApiError(409, "邀请码已失效，请刷新列表");
+        } else {
+            if ((await effectiveSecurity(client)).registration !== "code") throw new ApiError(409, "请先启用邀请码注册");
+            code = token();
+            const { rows } = await client.query(`INSERT INTO canvas.registration_codes (digest,hint,max_uses)
+                VALUES ($1,$2,$3) RETURNING id`, [digest(code), code.slice(-6), input.maxUses]);
+            id = rows[0].id;
+        }
+        await client.query(`INSERT INTO canvas.audit_logs(actor_id,action,resource_id,request_id) VALUES ($1,$2,$3,$4)`,
+            [actor.id, code ? "code.create" : "code.revoke", id, res.locals.requestId]);
+        return { code };
+    });
+    res.json(result);
 });
 
 security.post("/",async (req,res) => {

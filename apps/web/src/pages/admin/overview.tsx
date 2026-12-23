@@ -18,6 +18,8 @@ const actions: Record<string, string> = {
     "platform.enable": "启用平台渠道", "platform.disable": "停用平台渠道",
     "review.pending": "标记待复核", "review.verified": "核实结果并解除限制", "review.restricted": "限制结果展示",
     "security.update": "更新账号安全策略", "login.limited": "登录尝试受限", "admin.recover": "服务端恢复管理员",
+    "code.create": "生成邀请码", "code.revoke": "撤销邀请码", "register.code": "邀请码注册",
+    "register.apply": "提交注册申请", approve: "通过注册申请", reject: "拒绝注册申请",
     "plugins.publish": "发布已审核插件",
     "quota.update": "更新平台配额", "site.normal": "发布正常模式", "site.paused": "暂停生成",
     "site.prepare": "发布维护预告", "site.readonly": "进入只读维护",
@@ -67,15 +69,16 @@ export function OverviewPage() {
         </div>
         <p role="status" className="mt-2 text-sm text-muted-foreground">{error || (data ? `统计时间 ${date(data.at)}` : "正在读取统计…")}</p>
         {data && <>
-            <dl className="my-7 grid grid-cols-2 gap-6 border-y py-6 sm:grid-cols-4">
-                {Object.entries({ 已启用: data.active, 待激活: data.pending, 已禁用: data.disabled, 有效会话: data.sessions }).map(([label, value]) =>
+            <dl className="my-7 grid grid-cols-2 gap-6 border-y py-6 sm:grid-cols-3 lg:grid-cols-6">
+                {Object.entries({ 已启用: data.active, 待审批: data.reviewing, 已拒绝: data.rejected, 待激活: data.pending, 已禁用: data.disabled, 有效会话: data.sessions }).map(([label, value]) =>
                     <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-3xl font-medium tabular-nums">{value}</dd></div>)}
             </dl>
             <div className="mb-9 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <p>{!data.storageConfigured ? "存储模块未配置" : data.storage ? `当前写入目标 · ${data.storage}` : "尚未启用写入目标"}</p>
                 <a className="underline underline-offset-4" href="/admin/storage">{data.storage ? "管理存储" : "配置存储并验证读写"}</a>
                 <a className="underline underline-offset-4" href="/admin/operations">运行状态、告警与备份</a>
-                {data.storage && <a className="underline underline-offset-4" href="/admin/users">邀请用户</a>}
+                <a className="underline underline-offset-4" href="/admin/users">用户与邀请</a>
+                {data.reviewing > 0 && <a className="font-medium underline underline-offset-4" href="/admin/users?status=reviewing">处理 {data.reviewing} 条注册申请</a>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold">全站生成任务</h2>

@@ -7,9 +7,11 @@ import { duties, type AccountLink, type ManagedSession, type ManagedUser, type U
 import { CanvasApiError, canvasApi, errorMessage } from "@/lib/canvas-api";
 import { AccountBatchDialog } from "./users/account-batch";
 
-const labels = { pending: "待激活", active: "已启用", disabled: "已禁用" };
+const labels = { reviewing: "待审批", rejected: "已拒绝", pending: "待激活", active: "已启用", disabled: "已禁用" };
 const actions: Record<UserAction, [string, string]> = {
-    invite: ["重新邀请", "旧邀请链接将立即失效。请将新链接单独交给受邀人。"],
+    approve: ["通过申请", "请先核实申请人身份。通过后，申请人可使用注册时的密码登录普通账号。"],
+    reject: ["拒绝申请", "申请人将无法登录。账号名保留，管理员之后可以重新邀请。"],
+    invite: ["重新邀请", "旧邀请链接或申请时设置的密码将立即失效。请将新链接单独交给受邀人设置密码。"],
     reset: ["重置密码", "将生成一次性链接。用户设置新密码后，原有会话全部失效。"],
     revoke: ["撤销链接", "此次邀请或重置链接将立即失效。"],
     disable: ["禁用账号", "用户将立即退出所有设备。已有数据会保留。"],
@@ -24,9 +26,11 @@ const actions: Record<UserAction, [string, string]> = {
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
 const endpoint = "/admin/users";
 
-function available(user: ManagedUser) {
+function available(user: ManagedUser): UserAction[] {
     const options: UserAction[] = [];
-    if (user.status === "disabled") return ["enable"] as UserAction[];
+    if (user.status === "reviewing") return ["approve", "reject"];
+    if (user.status === "rejected") return ["invite"];
+    if (user.status === "disabled") return ["enable"];
     if (user.status === "pending") options.push("invite");
     else {
         options.push("reset", user.admin ? "demote" : "promote", "disable");
@@ -44,10 +48,11 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
     const [loading, setLoading] = useState(true);
     const [failure, setFailure] = useState("");
     const [search, setSearch] = useState("");
-    const [status, setStatus] = useState<ManagedUser["status"] | "all">("all");
+    const [status, setStatus] = useState<ManagedUser["status"] | "all">(() => new URLSearchParams(location.search).get("status") === "reviewing" ? "reviewing" : "all");
     const [selected, setSelected] = useState<ManagedUser | "create">();
     const [batch,setBatch] = useState(false);
     const [notice, setNotice] = useState("");
+    const reviewing = users.filter(user => user.status === "reviewing").length;
     const visible = users.filter(user => (status === "all" || user.status === status) && user.username.toLowerCase().includes(search.trim().toLowerCase()));
 
     async function refresh() {
@@ -65,6 +70,7 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
     return <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-10 sm:py-12">
         <div className="flex flex-wrap items-center gap-2">
             <h1 className="mr-auto text-2xl font-semibold tracking-tight">用户与邀请</h1>
+            <Button variant="ghost" className="h-11" asChild><a href="/admin/security#registration">注册设置</a></Button>
             <Button variant="outline" className="h-11" onClick={() => setBatch(true)}>批量操作</Button>
             <Button className="h-11" onClick={() => setSelected("create")}><UserPlus />邀请用户</Button>
         </div>
@@ -75,7 +81,7 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
             </div>
             <select aria-label="账号状态" className="h-11 rounded-md border border-input bg-background px-2" value={status} onChange={event => { setStatus(event.target.value as typeof status); setNotice(""); }}>
                 <option value="all">全部状态</option>
-                {Object.entries(labels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+                {Object.entries(labels).map(([id, text]) => <option key={id} value={id}>{id === "reviewing" ? `待审批 (${reviewing})` : text}</option>)}
             </select>
             <Button variant="ghost" className="size-11 sm:ml-auto" aria-label="刷新用户列表" onClick={() => void refresh()} disabled={loading}><RefreshCw className={loading ? "animate-spin motion-reduce:animate-none" : ""} /></Button>
         </div>
@@ -91,10 +97,12 @@ export function UsersPage({ account }: { account: WayviaAccount }) {
                 </td>
                 <td>{labels[user.status]}</td><td className="hidden md:table-cell">{user.sessions}</td>
                 <td className="hidden sm:table-cell">{user.lastLogin ? date(user.lastLogin) : "尚未登录"}</td>
-                <td className="text-right"><Button aria-label={`管理 ${user.username}`} variant="ghost" className="h-11 gap-1" onClick={() => setSelected(user)}>{user.id === account.id ? "本人" : "管理"}<ChevronRight /></Button></td>
+                <td className="text-right"><Button variant="ghost" className="h-11 gap-1" onClick={() => setSelected(user)}>
+                    {user.id === account.id ? "本人" : user.status === "reviewing" ? "审批" : "管理"}<span className="sr-only"> {user.username}</span><ChevronRight />
+                </Button></td>
             </tr>)}</tbody>
         </table>}
-        {!failure && !loading && !visible.length && <p className="py-12 text-center text-muted-foreground">没有匹配的账号，请修改搜索条件。</p>}
+        {!failure && !loading && !visible.length && <p className="py-12 text-center text-muted-foreground">{status === "reviewing" && !reviewing ? "暂无待审批的注册申请。" : "没有匹配的账号，请修改搜索条件。"}</p>}
         {batch && <AccountBatchDialog close={() => setBatch(false)} changed={() => void refresh()} />}
         {selected && <UserDialog selected={selected} own={selected !== "create" && selected.id === account.id} close={() => setSelected(undefined)} changed={message => {
             setNotice(message);
@@ -147,11 +155,13 @@ function UserDialog({ selected, own, close, changed }: { selected: ManagedUser |
                     catch { setError("复制失败，请选中链接手动复制"); }
                 }}>{copied ? <Check /> : <Copy />}{copied ? "已复制" : "复制链接"}</Button>
             </> : user && !action ? <>
-                <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
-                <nav className="flex flex-wrap gap-4 text-sm underline underline-offset-4">
-                    {Object.entries({ usage: "实际用量",quotas:"分组与配额",channels:"个人渠道",tasks: "任务与结果",inventory: "作品索引",audit: "审计记录" }).map(([path,label]) =>
-                        <a key={path} href={`/admin/${path}?username=${encodeURIComponent(user.username)}`}>{label}</a>)}
-                </nav>
+                {user.status === "reviewing" || user.status === "rejected" ? <p className="text-sm text-muted-foreground">{labels[user.status]} · 申请时间 {date(user.createdAt)}</p> : <>
+                    <p className="text-sm text-muted-foreground">{labels[user.status]} · 有效会话 {user.sessions}{user.linkExpires && ` · 链接${Date.parse(user.linkExpires) <= Date.now() ? "已过期" : `有效至 ${date(user.linkExpires)}`}`}</p>
+                    <nav className="flex flex-wrap gap-4 text-sm underline underline-offset-4">
+                        {Object.entries({ usage: "实际用量",quotas:"分组与配额",channels:"个人渠道",tasks: "任务与结果",inventory: "作品索引",audit: "审计记录" }).map(([path,label]) =>
+                            <a key={path} href={`/admin/${path}?username=${encodeURIComponent(user.username)}`}>{label}</a>)}
+                    </nav>
+                </>}
                 {sessions.length > 0 && <ul className="divide-y border-y">{sessions.map(item => <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                     <div>{date(item.createdAt)} 登录<p className="text-xs text-muted-foreground">{date(item.expiresAt)} 到期 · {item.id.slice(0, 8)}</p></div>
                     {item.current ? <span className="text-muted-foreground">当前会话</span> : <Button variant="ghost" className="h-11" onClick={() => { setSession(item); setAction("logout"); }}>下线</Button>}

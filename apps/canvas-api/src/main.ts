@@ -108,7 +108,7 @@ await db.query("SELECT 1 FROM canvas.preferences, canvas.creation_records, canva
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
 await db.query("SELECT p.overrides FROM canvas.plugin_data,canvas.plugin_policy p,canvas.plugin_events,canvas.plugin_assets LIMIT 0");
-await db.query("SELECT 1 FROM canvas.security_policy,canvas.login_attempts LIMIT 0");
+await db.query("SELECT 1 FROM canvas.security_policy,canvas.login_attempts,canvas.registration_codes LIMIT 0");
 await db.query("SELECT a.original_mime FROM canvas.visible_assets a,canvas.output_reviews LIMIT 0");
 await db.query("SELECT 1 FROM canvas.assigned_outputs LIMIT 0");
 await db.query("SELECT t.channel_id,t.provider_host FROM canvas.generation_tasks t,canvas.channel_events,canvas.notices LIMIT 0");

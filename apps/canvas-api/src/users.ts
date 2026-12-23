@@ -11,7 +11,7 @@ import { notifySite } from "./site.js";
 export const users = Router();
 users.get("/", async (req, res) => {
     await admin(req);
-    const { rows } = await db.query<ManagedUser>(`SELECT u.id, u.username, u.admin, u.duty, u.status, u.last_login AS "lastLogin",
+    const { rows } = await db.query<ManagedUser>(`SELECT u.id, u.username, u.admin, u.duty, u.status, u.created_at AS "createdAt", u.last_login AS "lastLogin",
         (SELECT count(*)::int FROM canvas.sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS sessions,
         i.expires_at AS "linkExpires"
         FROM canvas.users u LEFT JOIN canvas.invitations i ON i.user_id = u.id AND i.revoked_at IS NULL AND i.used_at IS NULL
@@ -47,7 +47,7 @@ users.post("/", async (req, res) => {
         const actor = await admin(req, client);
         const { username } = z.object({ username: accountName }).strict().parse(req.body);
         const link = await invite(client,actor.id,username,res.locals.requestId);
-        if (!link) throw new ApiError(409, "该账号已存在，请从列表中重新邀请");
+        if (!link) throw new ApiError(409, "该账号已存在，请从列表中查看账号状态");
         return link;
     });
     res.status(201).json(result);
@@ -143,10 +143,14 @@ users.post("/:id/actions", async (req, res) => {
         await client.query("LOCK TABLE canvas.users IN SHARE ROW EXCLUSIVE MODE");
         const actor = await admin(req, client);
         if (actor.id !== user.id) throw new ApiError(401, "请重新登录");
-        const { rows: [target] } = await client.query("SELECT status, admin, duty FROM canvas.users WHERE id = $1 FOR UPDATE", [id]);
+        const { rows: [target] } = await client.query("SELECT username, status, admin, duty FROM canvas.users WHERE id = $1 FOR UPDATE", [id]);
         if (!target) throw new ApiError(404, "账号不存在");
-        const allowed = target.status === "pending" ? ["invite", "revoke"] : target.status === "disabled" ? ["enable"]
-            : ["reset", "revoke", "logout", "disable", ...(target.admin ? ["demote"] : ["promote","member","ops","reviewer"].filter(role => role!==target.duty))];
+        const allowed = target.status === "reviewing" ? ["approve", "reject"]
+            : target.status === "rejected" ? ["invite"]
+            : target.status === "pending" ? ["invite", "revoke"]
+            : target.status === "disabled" ? ["enable"]
+            : target.status === "active" ? ["reset", "revoke", "logout", "disable", ...(target.admin ? ["demote"] : ["promote","member","ops","reviewer"].filter(role => role!==target.duty))]
+            : [];
         if (!allowed.includes(action)) throw new ApiError(409, "账号状态已变化，请刷新列表");
         let link: AccountLink | undefined;
         if (session) {
@@ -156,7 +160,13 @@ users.post("/:id/actions", async (req, res) => {
             await client.query(`INSERT INTO canvas.audit_logs (actor_id, subject_id, action, resource_id, request_id)
                 VALUES ($1,$2,'session.revoke',$3,$4)`, [actor.id, id, session, res.locals.requestId]);
             return;
+        } else if (action === "approve" || action === "reject") {
+            await client.query("UPDATE canvas.users SET status=$2 WHERE id=$1", [id, action === "approve" ? "active" : "rejected"]);
+            if (action === "approve") await client.query("DELETE FROM canvas.login_attempts WHERE identity=$1", [digest(target.username.toLowerCase())]);
         } else if (action === "invite" || action === "reset") {
+            if (target.status === "rejected") {
+                await client.query("UPDATE canvas.users SET status='pending',password_hash=NULL WHERE id=$1", [id]);
+            }
             link = await issue(client, id, action);
         } else {
             if (action !== "logout") await revoke(client, id);

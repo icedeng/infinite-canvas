@@ -59,7 +59,8 @@ site.get("/site",async (req,res) => {
     });
     const visible = active && (audience === "all" || !!user);
     const unread = user && (await db.query("SELECT count(*)::int AS count FROM canvas.notices WHERE user_id=$1 AND read_at IS NULL",[user.id])).rows[0].count;
-    const status: SiteStatus = { ...publicFields, unread, announcement: visible ? settings.announcement : "" };
+    const { rows: [policy] } = await db.query("SELECT settings->>'registration' AS registration FROM canvas.security_policy");
+    const status: SiteStatus = { ...publicFields, unread, registration: policy.registration ?? "closed", announcement: visible ? settings.announcement : "" };
     res.json(status);
 });
 

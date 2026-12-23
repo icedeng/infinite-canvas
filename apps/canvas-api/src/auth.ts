@@ -5,6 +5,7 @@ import { accountName } from "@infinite-canvas/shared/wayvia";
 import { effectiveSecurity,reserveAttempt } from "./security.js";
 import { audit, db, transaction } from "./db.js";
 import { account, ApiError, digest, sessionId, setSession, token } from "./session.js";
+import { checkSite } from "./site.js";
 
 export const auth = Router();
 const password = z.string().refine(value => !!value.trim());
@@ -13,16 +14,54 @@ const invalidLink = () => new ApiError(400, "链接已过期、已使用或已�
 
 auth.get("/me", async (req, res) => { res.json(await account(req)); });
 
+auth.post("/register", async (req, res) => {
+    const input = z.discriminatedUnion("mode", [
+        z.object({ mode: z.literal("code"), username: accountName, password, code: z.string().trim().min(1) }).strict(),
+        z.object({ mode: z.literal("approval"), username: accountName, password }).strict(),
+    ]).parse(req.body);
+    const key = input.mode === "code" ? digest(input.code) : null;
+    const changed = new ApiError(409, "注册方式已变更，请刷新页面后重试");
+    const invalidCode = new ApiError(400, "邀请码无效、已撤销或次数已用完");
+    // 先拒绝关闭注册和无效码，避免无效请求触发密码计算。提交时重新锁定策略并扣次。
+    const { rows: [policy] } = await db.query(`SELECT settings->>'registration' AS mode,
+        EXISTS (SELECT 1 FROM canvas.registration_codes WHERE digest=$1 AND revoked_at IS NULL AND used<max_uses) AS valid
+        FROM canvas.security_policy`, [key]);
+    if (policy.mode !== input.mode) throw changed;
+    if (key && !policy.valid) throw invalidCode;
+    const encoded = await hash(input.password);
+    const status = key ? "active" : "reviewing";
+    await transaction(async client => {
+        await checkSite(client, "write");
+        if ((await effectiveSecurity(client)).registration !== input.mode) throw changed;
+        let codeId: string | undefined;
+        if (key) {
+            const { rows: [code] } = await client.query(`UPDATE canvas.registration_codes SET used=used+1
+                WHERE digest=$1 AND revoked_at IS NULL AND used<max_uses RETURNING id`, [key]);
+            if (!code) throw invalidCode;
+            codeId = code.id;
+        }
+        const { rows: [user] } = await client.query(`INSERT INTO canvas.users (username,password_hash,status)
+            VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id`, [input.username, encoded, status]);
+        if (!user) throw new ApiError(409, "该账号已被使用，请登录或更换账号");
+        await client.query("DELETE FROM canvas.login_attempts WHERE identity=$1", [digest(input.username.toLowerCase())]);
+        await client.query(`INSERT INTO canvas.audit_logs(action,subject_id,resource_id,request_id) VALUES ($1,$2,$3,$4)`,
+            [key ? "register.code" : "register.apply", user.id, codeId, res.locals.requestId]);
+    });
+    res.status(201).json({ username: input.username, status });
+});
+
 auth.post("/login", async (req, res) => {
     const input = z.object({ username: accountName, password }).strict().parse(req.body);
     const identity = digest(input.username.toLowerCase());
     await reserveAttempt(identity,res.locals.requestId);
-    const { rows: [user] } = await db.query(`SELECT id, password_hash FROM canvas.users
-        WHERE lower(username) = lower($1) AND status = 'active'`, [input.username]);
+    const { rows: [user] } = await db.query(`SELECT id, password_hash, status FROM canvas.users
+        WHERE lower(username) = lower($1) AND status IN ('active','reviewing','rejected')`, [input.username]);
     const valid = await verify(user?.password_hash ?? anonymousHash, input.password);
     const denied = new ApiError(401, "账号或密码错误，或账号不可用");
-    if (!user || !valid) {
+    if (!user || !valid || user.status !== "active") {
         await db.query(`INSERT INTO canvas.audit_logs (action,subject_id,request_id) VALUES ('login.denied',$1,$2)`,[user?.id,res.locals.requestId]);
+        if (valid && user?.status === "reviewing") throw new ApiError(403, "注册申请待审批，请在管理员通过后登录");
+        if (valid && user?.status === "rejected") throw new ApiError(403, "注册申请未通过，请联系管理员");
         throw denied;
     }
     const secret = token();

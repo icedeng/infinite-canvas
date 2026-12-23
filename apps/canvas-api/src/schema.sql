@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS canvas.users (
     username text NOT NULL,
     password_hash text,
     admin boolean NOT NULL DEFAULT false,
-    status text NOT NULL CHECK (status IN ('pending', 'active', 'disabled')),
+    status text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     last_login timestamptz,
     CHECK ((status = 'pending') = (password_hash IS NULL)),
@@ -14,6 +14,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_name ON canvas.users (lower(username));
 ALTER TABLE canvas.users ADD COLUMN IF NOT EXISTS duty text NOT NULL DEFAULT 'member'
     CHECK (duty IN ('member','ops','reviewer') AND (NOT admin OR duty='member'));
 ALTER TABLE canvas.users ADD COLUMN IF NOT EXISTS duty_version uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE canvas.users DROP CONSTRAINT IF EXISTS users_status_check,
+    ADD CONSTRAINT users_status_check CHECK (status IN ('pending','active','disabled') OR
+        (status IN ('reviewing','rejected') AND NOT admin AND duty='member'));
+CREATE TABLE IF NOT EXISTS canvas.registration_codes (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    digest text NOT NULL UNIQUE,
+    hint text NOT NULL,
+    max_uses bigint NOT NULL CHECK (max_uses > 0),
+    used bigint NOT NULL DEFAULT 0 CHECK (used BETWEEN 0 AND max_uses),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    revoked_at timestamptz
+);
 CREATE TABLE IF NOT EXISTS canvas.invitations (
     digest text PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES canvas.users,
@@ -430,7 +442,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-creation-1'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-registration-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,

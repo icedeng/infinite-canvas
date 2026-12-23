@@ -119,8 +119,14 @@ export type ModelPolicy = {
 };
 
 export const accountName = z.string().trim().min(1).regex(/^[\p{L}\p{N}_.@-]+$/u);
+export const registrationMode = z.enum(["closed", "code", "approval"]);
+export type RegistrationMode = z.infer<typeof registrationMode>;
+export type RegistrationCode = {
+    id: string; hint: string; createdAt: string; maxUses: number; used: number; revoked: boolean;
+};
 const seconds = z.number().int().positive().safe();
 export const securitySettings = z.object({
+    registration:registrationMode.optional(),
     invite:seconds.optional(),reset:seconds.optional(),session:seconds.optional(),
     protection:z.object({ attempts:seconds,window:seconds }).strict().optional(),
 }).strict();
@@ -130,7 +136,7 @@ export type SecurityPolicy = {
     sessions:number; invitations:number;
 };
 export const duties = { member:"普通用户",ops:"运维",reviewer:"内容审核员" };
-export const userAction = z.enum(["invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote","ops","reviewer","member"]);
+export const userAction = z.enum(["approve", "reject", "invite", "reset", "revoke", "disable", "enable", "logout", "promote", "demote","ops","reviewer","member"]);
 export type UserAction = z.infer<typeof userAction>;
 export type WayviaAccount = { id: string; username: string; admin: boolean; duty:keyof typeof duties };
 export const siteModes = {
@@ -162,7 +168,7 @@ export const siteSettings = z.object({
 }).strict().refine(s => !s.starts || !s.ends || Date.parse(s.starts) < Date.parse(s.ends), "公告结束时间必须晚于生效时间");
 export type SiteSettings = z.infer<typeof siteSettings>;
 export type SiteVersion = { version: number; settings: SiteSettings; updatedAt: string; actor: string | null };
-export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience"> & { unread?:number };
+export type SiteStatus = Omit<SiteSettings, "starts" | "ends" | "audience"> & { unread?:number; registration: RegistrationMode };
 export const backupComponents = { database: "PostgreSQL", objects: "S3 版本或副本", master: "加密主密钥" };
 export const backupResults = { saved: "备份成功", failed: "备份失败", verified: "恢复演练通过", invalid: "恢复演练失败", requested: "申请恢复" };
 export const incidentStates = { open: "待处理", acknowledged: "已确认", recovered: "已恢复", closed: "已关闭" };
@@ -209,7 +215,8 @@ export type QuotaUsage = QuotaPolicy & {
     reserved: Record<GenerationKind | "storage", number>;
 };
 export type ManagedUser = WayviaAccount & {
-    status: "pending" | "active" | "disabled";
+    status: "pending" | "reviewing" | "rejected" | "active" | "disabled";
+    createdAt: string;
     lastLogin: string | null;
     sessions: number;
     linkExpires: string | null;
@@ -261,6 +268,8 @@ export type AdminOverview = {
     at: string;
     active: number;
     pending: number;
+    reviewing: number;
+    rejected: number;
     disabled: number;
     sessions: number;
     storage: string | null;

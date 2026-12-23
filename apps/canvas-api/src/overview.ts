@@ -73,6 +73,8 @@ overview.get("/overview", async (req, res) => {
     )
     SELECT now() AS at, count(*) FILTER (WHERE status = 'active')::int AS active,
         count(*) FILTER (WHERE status = 'pending')::int AS pending,
+        count(*) FILTER (WHERE status = 'reviewing')::int AS reviewing,
+        count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
         count(*) FILTER (WHERE status = 'disabled')::int AS disabled,
         (SELECT count(*)::int FROM canvas.sessions WHERE expires_at > now()) AS sessions,
         (SELECT name FROM canvas.storage_profiles WHERE status = 'active') AS storage,
