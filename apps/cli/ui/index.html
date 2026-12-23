@@ -7,12 +7,14 @@
         <link rel="icon" href="/logo.svg" />
         <title>无限画布 · 本地工作台</title>
         <script>
+            var t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
             try {
-                var s = JSON.parse(localStorage.getItem("infinite-canvas:theme_store") || "{}");
-                var t = s.state && s.state.theme === "light" ? "light" : "dark";
-                document.documentElement.classList.toggle("dark", t === "dark");
-                document.documentElement.style.colorScheme = t;
+                var s = JSON.parse(localStorage.getItem("infinite-canvas-v1:theme_store") || "{}");
+                var mode = s.version === 1 && s.state?.baseTheme;
+                if (mode === "light" || mode === "dark") t = mode;
             } catch (e) {}
+            document.documentElement.classList.toggle("dark", t === "dark");
+            document.documentElement.style.colorScheme = t;
         </script>
     </head>
     <body class="bg-background text-foreground antialiased">

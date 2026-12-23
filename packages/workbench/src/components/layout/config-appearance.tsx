@@ -22,9 +22,18 @@ function Section({ title, empty, restoreDisabled, onRestore, children }: { title
 
 export function ConfigAppearance() {
     usePluginStore((state) => state.revision);
+    const mode = useThemeStore((state) => state.baseTheme);
     const themeSelection = useThemeStore((state) => state.selection);
     const layoutSelection = usePluginStore((state) => state.layoutSelection);
     return <>
+        <section className="mb-8">
+            <h3 className="mb-3 text-sm font-semibold">颜色模式</h3>
+            <div className="flex flex-wrap gap-2">
+                {([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) =>
+                    <Button key={value} variant={!themeSelection && mode === value ? "secondary" : "ghost"}
+                        aria-pressed={!themeSelection && mode === value} onClick={() => useThemeStore.getState().setTheme(value)}>{label}</Button>)}
+            </div>
+        </section>
         <Section title="主题" empty="安装主题插件后，可在这里选择配色。" restoreDisabled={themeSelection === null} onRestore={() => useThemeStore.setState({ selection: null })}>
             {pluginRegistry.query(themes, applicationBinding).map(({ id, value }) => <SpotlightCard key={id} className={cn(cardClass, themeSelection === id && "border-foreground")} role="button" tabIndex={0} aria-pressed={themeSelection === id} onClick={() => useThemeStore.setState({ selection: id })} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); useThemeStore.setState({ selection: id }); } }}>
                 <span aria-hidden className="flex h-14 overflow-hidden rounded-lg border" style={{ background: value.background, borderColor: value.border }}>

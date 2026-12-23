@@ -1,13 +1,13 @@
 import { themes } from "@infinite-canvas/plugin-sdk/builtin";
 import { readonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
-import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { resolveTheme, useThemeStore } from "@workbench/stores/use-theme-store";
 import { applicationBinding, pluginRegistry } from "./registry";
 
 export function initializeThemes() {
     const sync = () => {
         const state = useThemeStore.getState();
         const appearance = readonlySnapshot(pluginRegistry.query(themes, applicationBinding).find((entry) => entry.id === state.selection)?.value ?? null);
-        const theme = appearance?.mode ?? state.baseTheme;
+        const theme = appearance?.mode ?? resolveTheme(state.baseTheme);
         if (state.appearance !== appearance || state.theme !== theme) useThemeStore.setState({ appearance, theme });
     };
     pluginRegistry.subscribe(themes, applicationBinding, sync);

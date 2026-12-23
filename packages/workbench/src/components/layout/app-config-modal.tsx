@@ -6,9 +6,6 @@ import { FadeContent, MOTION_TAB_SPRING } from "@workbench/components/ui/react-b
 import { toast } from "sonner";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
-import { layouts, themes } from "@infinite-canvas/plugin-sdk/builtin";
-import { applicationBinding, pluginRegistry } from "@workbench/lib/plugins/registry";
-import { usePluginStore } from "@workbench/stores/use-plugin-store";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { network } from "@workbench/services/network/runtime";
 import { exportAppConfig, importAppConfig } from "@workbench/services/config-file";
@@ -27,7 +24,7 @@ import { ConfigPromptSources } from "./config-prompt-sources";
 import styles from "./app-config-modal.module.css";
 
 type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean; hidden?: boolean; Content: (props: { signal: AbortSignal }) => ReactNode };
-const allTabs: SettingsTab[] = [
+const appTabs: SettingsTab[] = [
     { id: "builtin:channels", title: "渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: ConfigChannels },
     { id: "builtin:external-agent", title: "Agent配置", icon: <Bot className="size-[18px]" />, Content: ConfigExternalAgent },
     { id: "builtin:plugins", title: "插件", icon: <Puzzle className="size-[18px]" />, page: true, Content: ConfigPlugins },
@@ -37,7 +34,7 @@ const allTabs: SettingsTab[] = [
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
-].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences"].includes(tab.id)));
+].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences", "builtin:appearance"].includes(tab.id)));
 
 function AppConfigPanel() {
     const configInputRef = useRef<HTMLInputElement>(null);
@@ -47,9 +44,6 @@ function AppConfigPanel() {
     const selection = useConfigStore((state) => state.configSelection);
     const config = useConfigStore((state) => state.config);
     const configModel = useConfigStore((state) => state.configModel);
-    usePluginStore((state) => state.revision);
-    const appearanceEmpty = !pluginRegistry.query(themes, applicationBinding).length && !pluginRegistry.query(layouts, applicationBinding).length;
-    const appTabs = allTabs.filter((tab) => tab.id !== "builtin:appearance" || !appearanceEmpty);
     const current = appTabs.find((tab) => tab.id === selection.tab) ?? appTabs[0];
     const activeId = current.id;
     useLayoutEffect(() => {

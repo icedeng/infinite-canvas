@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
     Activity, Bell, Blocks, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
@@ -99,7 +100,11 @@ function Wayvia() {
     const [account, setAccount] = useState<WayviaAccount | null>();
     const [error, setError] = useState("");
     const [exiting, setExiting] = useState(false);
-    const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
+    const dark = useThemeStore(state => state.theme === "dark");
+    useLayoutEffect(() => {
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    }, [dark]);
     const [Editor, setEditor] = useState<typeof CloudEditor>();
     const [Channels,setChannels] = useState<typeof ChannelSettings>();
     const [Works,setWorks] = useState<typeof WorkEditor>();
@@ -172,10 +177,7 @@ function Wayvia() {
     }, []);
 
     function changeTheme() {
-        const root = document.documentElement;
-        root.classList.toggle("dark", !dark);
-        root.style.colorScheme = dark ? "light" : "dark";
-        setDark(!dark);
+        useThemeStore.getState().setTheme(dark ? "light" : "dark");
     }
 
     async function exit() {
