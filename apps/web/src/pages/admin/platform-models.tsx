@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ListRestart, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { ListChecks, ListRestart, Pencil, Plus, Server, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { cloudScriptLabels, cloudScripts, type PlatformChannel } from "@infinite-canvas/shared/wayvia";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
+import { ModelPicker } from "./platform-models/components/model-picker";
+import { ModelType } from "./platform-models/components/model-type";
+import { addModels, protocolMismatch, renameModel, suggestedScript, type DraftModel } from "./platform-models/model-protocol";
 
 const path = "/admin/platform-channels";
 const field = "grid min-w-0 gap-1.5 text-sm";
-type Model = PlatformChannel["models"][number];
 
 function ChannelForm({ channel, onClose, onSaved }: {
     channel?: PlatformChannel; onClose: () => void; onSaved: (item: PlatformChannel) => void;
 }) {
     const form = useRef<HTMLFormElement>(null);
-    const [models, setModels] = useState<Model[]>(channel?.models ?? [{ name: "", scriptId: "openai-text" }]);
+    const [models, setModels] = useState<DraftModel[]>(channel?.models ?? [{ name: "", scriptId: "openai-text" }]);
     const [choices, setChoices] = useState<string[]>();
+    const [picking, setPicking] = useState(false);
+    const mismatches = models.filter(protocolMismatch).length;
     const [enabled, setEnabled] = useState(channel?.enabled ?? false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -33,25 +37,31 @@ function ChannelForm({ channel, onClose, onSaved }: {
         }
         setError("");
         setBusy(true);
-        try { setChoices(await canvasApi<string[]>(`${path}/models`, input)); }
+        try {
+            const names = await canvasApi<string[]>(`${path}/models`, input);
+            setChoices([...new Set(names.map(name => name.trim()).filter(Boolean))]);
+            setPicking(true);
+        }
         catch (reason) { setError(errorMessage(reason)); }
         finally { setBusy(false); }
     }
     async function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const name = new FormData(event.currentTarget).get("name");
-        if (!models.length || models.some(model => !model.name.trim())) return setError("请至少填写一个完整的模型 ID。");
+        const entries = models.map(({ name, scriptId }) => ({ name: name.trim(), scriptId }));
+        if (!entries.length || entries.some(model => !model.name)) return setError("请至少填写一个完整的模型 ID。");
+        if (new Set(entries.map(model => model.name)).size !== entries.length) return setError("同一渠道的模型 ID 不能重复。");
         setError("");
         setBusy(true);
-        try { onSaved(await canvasApi<PlatformChannel>(path, { ...access(), name, enabled, models })); }
+        try { onSaved(await canvasApi<PlatformChannel>(path, { ...access(), name, enabled, models: entries })); }
         catch (reason) { setError(errorMessage(reason)); }
         finally { setBusy(false); }
     }
-    function change(index: number, patch: Partial<Model>) {
-        setModels(items => items.map((item, i) => i === index ? { ...item, ...patch } : item));
+    function change(index: number, next: DraftModel) {
+        setModels(items => items.map((item, i) => i === index ? next : item));
     }
     return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
             <DialogHeader>
                 <DialogTitle>{channel ? "编辑平台渠道" : "添加平台渠道"}</DialogTitle>
                 <DialogDescription>启用后，所有登录用户均可调用下列模型。费用由该渠道的密钥持有方承担。</DialogDescription>
@@ -68,21 +78,50 @@ function ChannelForm({ channel, onClose, onSaved }: {
                         <label className={field}>管理员密码<Input name="password" type="password" autoComplete="current-password" required placeholder="用于拉取列表和保存" /></label>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-                        <h3 className="text-sm font-medium">开放的模型与调用协议</h3>
-                        <Button type="button" size="sm" variant="outline" onClick={pull}><ListRestart />拉取模型列表</Button>
+                        <h3 className="mr-auto text-sm font-medium">开放的模型与调用协议</h3>
+                        {choices && <Dialog open={picking} onOpenChange={setPicking}>
+                            <DialogTrigger asChild>
+                                <Button type="button" size="sm" variant="outline"><ListChecks />批量选择</Button>
+                            </DialogTrigger>
+                            {picking && <ModelPicker choices={choices} models={models} onAdd={names => {
+                                setModels(items => addModels(items, names));
+                                setPicking(false);
+                                setError("");
+                            }} />}
+                        </Dialog>}
+                        <Button type="button" size="sm" variant="outline" onClick={pull}><ListRestart />{choices ? "重新拉取" : "拉取模型列表"}</Button>
                     </div>
-                    {choices && <p role="status" className="text-xs text-muted-foreground">已读取 {choices.length} 个模型。在下方输入框选择或手动填写，只有保存的模型对用户开放。</p>}
+                    {mismatches > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+                        <TriangleAlert aria-hidden className="size-4 text-destructive" />
+                        <span role="status" className="mr-auto">{mismatches} 个模型的协议与名称不符，特殊映射可保留。</span>
+                        <Button type="button" size="sm" variant="outline" onClick={() => setModels(items => items.map(item =>
+                            protocolMismatch(item) ? { name: item.name, scriptId: suggestedScript(item.name) } : item))}>全部采用建议</Button>
+                    </div>}
                     <datalist id="platform-model-options">{choices?.map(item => <option key={item} value={item} />)}</datalist>
-                    {models.map((model, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                        <Input className="col-span-2 sm:col-span-1" aria-label={`模型 ID ${index + 1}`} value={model.name} required
-                            list="platform-model-options" placeholder="输入或选择模型 ID" onChange={event => change(index, { name: event.target.value })} />
-                        <select aria-label={`调用协议 ${index + 1}`} className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
-                            value={model.scriptId} onChange={event => change(index, { scriptId: event.target.value as Model["scriptId"] })}>
-                            {cloudScripts.map(id => <option key={id} value={id}>{cloudScriptLabels[id]}</option>)}
-                        </select>
-                        <Button type="button" variant="ghost" size="icon" aria-label={`移除模型 ${index + 1}`} disabled={models.length === 1}
-                            onClick={() => setModels(items => items.filter((_, i) => i !== index))}><Trash2 /></Button>
-                    </div>)}
+                    <div className="grid min-w-0 gap-3">
+                        {models.map((model, index) => {
+                            const warning = protocolMismatch(model);
+                            const suggested = suggestedScript(model.name);
+                            return <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+                                <Input className="col-span-full sm:col-span-1" aria-label={`模型 ID ${index + 1}`} value={model.name} required
+                                    list="platform-model-options" placeholder="输入或选择模型 ID" onChange={event => change(index, renameModel(model, event.target.value))} />
+                                <ModelType scriptId={model.scriptId} />
+                                <select aria-label={`调用协议 ${index + 1}`} aria-describedby={warning ? `protocol-warning-${index}` : undefined}
+                                    className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm sm:w-44"
+                                    value={model.scriptId} onChange={event => change(index, { ...model, scriptId: event.target.value as DraftModel["scriptId"], manual: true })}>
+                                    {cloudScripts.map(id => <option key={id} value={id}>{cloudScriptLabels[id]}</option>)}
+                                </select>
+                                <Button type="button" variant="ghost" size="icon" aria-label={`移除模型 ${index + 1}`} disabled={models.length === 1}
+                                    onClick={() => setModels(items => items.filter((_, i) => i !== index))}><Trash2 /></Button>
+                                {warning && <div id={`protocol-warning-${index}`} className="col-span-full flex flex-wrap items-center gap-2 text-xs">
+                                    <TriangleAlert aria-hidden className="size-3.5 text-destructive" />
+                                    建议使用 {cloudScriptLabels[suggested]}
+                                    <Button type="button" size="sm" variant="link" className="h-auto p-0 text-xs"
+                                        onClick={() => change(index, { name: model.name, scriptId: suggested })}>采用建议</Button>
+                                </div>}
+                            </div>;
+                        })}
+                    </div>
                     <Button type="button" variant="ghost" className="justify-self-start" size="sm"
                         onClick={() => setModels([...models, { name: "", scriptId: "openai-text" }])}><Plus />添加模型</Button>
                     <label className="flex items-center gap-2 border-t pt-4 text-sm font-medium">
@@ -129,7 +168,14 @@ export function PlatformModelsPage() {
                 <div className="min-w-0 space-y-2">
                     <h2 className="break-words font-medium">{item.name} <span className="ml-2 text-sm font-normal text-muted-foreground">{item.enabled ? "已开放" : "已停用"}</span></h2>
                     <p className="break-all text-sm text-muted-foreground">{item.baseUrl} · 密钥已配置</p>
-                    {item.models.map(model => <p key={model.name} className="break-words text-sm">{model.name} <span className="ml-1 text-muted-foreground">{cloudScriptLabels[model.scriptId]}</span></p>)}
+                    {item.models.map(model => <div key={model.name} className="flex flex-wrap items-center gap-2 text-sm">
+                        <ModelType scriptId={model.scriptId} />
+                        <span className="break-all">{model.name}</span>
+                        <span className="text-muted-foreground">{cloudScriptLabels[model.scriptId]}</span>
+                        {protocolMismatch(model) && <span className="inline-flex items-center gap-1 text-xs text-destructive">
+                            <TriangleAlert aria-hidden className="size-3.5" />建议使用 {cloudScriptLabels[suggestedScript(model.name)]}
+                        </span>}
+                    </div>)}
                 </div>
                 <Button variant="outline" size="sm" onClick={() => setEditing(item)}><Pencil />编辑</Button>
             </li>)}
