@@ -9,6 +9,7 @@ type ModelTaskWaitOptions = {
     resume?: boolean;
     target?: ModelTaskTarget;
     onTerminalFailure?: (snapshot: ModelTask) => void;
+    onArchiveFailure?: (snapshot: ModelTask) => void;
 };
 export type VideoGenerationResult = { blob?: Blob; url?: string; mimeType?: string };
 export type VideoGenerationTask = VideoTaskIdentity & { result?: VideoGenerationResult };

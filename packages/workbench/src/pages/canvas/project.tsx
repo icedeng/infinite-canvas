@@ -1272,7 +1272,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 </CanvasDialog>
 
                 {stopConfirmation && <CanvasDialog key={stopConfirmation.id} title={stopConfirmation.regenerate ? "重新生成？" : "停止生成？"}
-                    description={stopConfirmation.regenerate ? "将向渠道提交一笔新任务。若之前的任务仍在处理或已计费，可能重复扣费。请先核对媒体生成记录。"
+                    description={stopConfirmation.archiveProblem ? `${stopConfirmation.archiveProblem} 确认后仅为这张图片提交一次新生成，可能再次扣费。原任务仍保留在生成记录中。返回可保留当前绑定。`
+                        : stopConfirmation.regenerate ? "将向渠道提交一笔新任务。若之前的任务仍在处理或已计费，可能重复扣费。请先核对媒体生成记录。"
                         : storage.kind === "cloud" ? "将停止等待本次生成。已提交的任务仍可能在上游运行并计费。" : "当前生成请求会被中断，已经生成完成的内容会保留。"} open onClose={stopConfirmation.cancel}>
                     <footer className="mt-3 flex justify-end gap-2">
                         <Button type="button" variant="outline" size="sm" data-cancel disabled={stopConfirmation.pending} onClick={stopConfirmation.cancel}>{stopConfirmation.regenerate ? "返回" : "继续生成"}</Button>

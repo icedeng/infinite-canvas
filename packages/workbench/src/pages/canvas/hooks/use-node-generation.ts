@@ -71,9 +71,11 @@ type NodeGenerationOptions = {
     setExpandedBatchNodeIds: Dispatch<SetStateAction<Set<string>>>;
 };
 
+type GenerationConfirmation = NodeStopConfirmation & { regenerate?: boolean; archiveProblem?: string };
+
 export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds }: NodeGenerationOptions) {
-    const [stopConfirmations, setStopConfirmations] = useState<(NodeStopConfirmation & { id: string; pending: boolean; regenerate?: boolean })[]>([]);
-    const presentStop = useCallback((choice: NodeStopConfirmation & { regenerate?: boolean }) => {
+    const [stopConfirmations, setStopConfirmations] = useState<(GenerationConfirmation & { id: string; pending: boolean })[]>([]);
+    const presentStop = useCallback((choice: GenerationConfirmation) => {
         const id = nanoid();
         setStopConfirmations(current => [...current, {
             ...choice, id, pending: false,
@@ -668,15 +670,29 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         async (node: CanvasNodeData, commandContext: CommandContext, imageId?: string) => {
             const commitCanvas = (ops: CanvasDocumentOp[]) => commitHostTransaction(commandContext.canvas!, ops);
             const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks));
+            let archiveProblem: string | undefined;
             if (retryTarget.kind === "tasks") {
                 if (generationRequestsRef.current.has(node.id)) throw new PluginError("PLUGIN_INACTIVE");
                 const controller = startGenerationRequest(node.id, retryTarget.bindings[0].sourceId, node.id);
                 try {
-                    const restored = await task.restore({ ...node, metadata: { ...node.metadata, tasks: retryTarget.bindings } }, controller, true);
+                    const { restored, archiveFailure, problem } = await task.restore({ ...node, metadata: { ...node.metadata, tasks: retryTarget.bindings } }, controller, true);
                     controller.signal.throwIfAborted();
-                    if (!restored) throw new PluginError("PLUGIN_OPERATION_FAILED");
+                    if (restored) return;
+                    // 只允许明确失败的单张图片进入付费确认。整批查询、网络异常和受限结果都不能改投。
+                    if (storage.kind !== "cloud" || node.type !== CanvasNodeType.Image || !archiveFailure ||
+                        archiveFailure.action !== "image" || retryTarget.bindings.length !== 1) {
+                        const hint = archiveFailure?.action === "image" && retryTarget.bindings.length > 1 ? " 如需重新生成，请在单张图片上点击重试。" : "";
+                        toast.error((problem ?? "暂时无法读取生成结果，请稍后查询原任务。") + hint, workbenchMessageOptions.error);
+                        return;
+                    }
+                    const binding = retryTarget.bindings[0];
+                    const current = nodesRef.current.find(item => item.id === node.id);
+                    if (!current || current.type !== CanvasNodeType.Image || !current.metadata?.tasks?.some(item =>
+                        item.taskId === binding.taskId && item.slotId === binding.slotId)) return;
+                    node = current;
+                    imageId = binding.slotId;
+                    archiveProblem = archiveFailure.message || "原任务补归档失败。";
                 } finally { finishGenerationRequest(node.id, controller); }
-                return;
             }
             if (retryTarget.kind === "video") {
                 await pollVideoNodeTask(node, false);
@@ -686,13 +702,16 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 const decision = Promise.withResolvers<boolean>();
                 const revision = session.getSnapshot().revision;
                 const cancel = () => decision.resolve(false);
-                const dismiss = presentStop({ regenerate: true, cancel, accept: async () => decision.resolve(true) });
+                const dismiss = presentStop({ regenerate: true, archiveProblem, cancel, accept: async () => decision.resolve(true) });
                 const signal = AbortSignal.any([session.signal,commandContext.signal]);
                 signal.addEventListener("abort",cancel,{ once: true });
                 try {
                     if (signal.aborted || !await decision.promise) return;
                     signal.throwIfAborted();
-                    if (session.getSnapshot().revision !== revision) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
+                    if (session.getSnapshot().revision !== revision || generationRequestsRef.current.has(node.id)) {
+                        toast.warning("画布或任务已变化，请重新核对后再生成。", workbenchMessageOptions.warning);
+                        return;
+                    }
                 } finally {
                     signal.removeEventListener("abort",cancel);
                     dismiss();
@@ -946,7 +965,11 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 const node = getNode(nodeId, context);
                 return node.type !== CanvasNodeType.Group && !generationRequestsRef.current.has(nodeId) && (slotId === undefined || Boolean(node.metadata?.images?.some((image) => image.id === slotId)));
             }, run: async ({ nodeId, slotId }, context) => {
-                await handlers.current.handleRetryNode(getNode(nodeId, context), context, slotId);
+                try { await handlers.current.handleRetryNode(getNode(nodeId, context), context, slotId); }
+                catch (error) {
+                    if (storage.kind !== "cloud" || !(error instanceof ModelExecutionError)) throw error;
+                    if (!context.signal.aborted) toast.error(error.message, workbenchMessageOptions.error);
+                }
                 return context.canvas!.getSnapshot();
             } },
             { command: nodeStop, title: "停止节点生成", enabled: ({ nodeId }) => [...generationRequestsRef.current.values()].some((request) => !request.controller.signal.aborted && [request.targetNodeId, request.originNodeId, request.runningNodeId].includes(nodeId)), run: async ({ nodeId, confirm }, context) => {

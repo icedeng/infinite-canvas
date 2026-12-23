@@ -241,6 +241,8 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
     async function restore(node: CanvasNodeData, controller: AbortController, resume = false) {
         const { signal } = controller;
         const bindings = node.metadata?.tasks ?? [];
+        let archiveFailure: ModelTask | undefined;
+        let problem: string | undefined;
         signal.throwIfAborted();
         session.signal.throwIfAborted();
         const nodes = session.getSnapshot().nodes;
@@ -264,6 +266,11 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
                 try {
                     snapshot = await models.tasks!.wait(binding.taskId, {
                         signal, resume, target,
+                        onArchiveFailure: (task) => {
+                            assertOwned(binding, signal, item);
+                            assertModelTaskTarget(task, binding.taskId, target);
+                            archiveFailure = task;
+                        },
                         onText: (content, task) => {
                             assertOwned(binding, signal, item);
                             assertModelTaskTarget(task, binding.taskId, target);
@@ -282,6 +289,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
                 } catch (error) {
                     if (signal.aborted || session.signal.aborted) return false;
                     if (error instanceof ModelExecutionError && error.code === "MODEL_TASK_CONFLICT") throw error;
+                    if (error instanceof ModelExecutionError) problem ??= error.message;
                     if (isPausedTaskError(error)) paused.current.add(binding.taskId);
                     else if (item.terminal) paused.current.delete(binding.taskId);
                     return publishFailure(item, signal, error, !item.terminal);
@@ -290,7 +298,8 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
             } finally { forget(item); }
         }));
         for (const result of results) if (result.status === "rejected") throw result.reason;
-        return results.some((result) => result.status === "fulfilled" && result.value);
+        const restored = results.some((result) => result.status === "fulfilled" && result.value);
+        return { restored, archiveFailure, problem };
     }
 
     function clearPaused(taskId: string) {

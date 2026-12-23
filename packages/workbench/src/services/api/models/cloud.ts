@@ -56,7 +56,7 @@ export function createCloudModels(projectId: string, request: Request, revision:
     }
     const tasks: NonNullable<ModelAdapter["tasks"]> = {
         read,
-        async wait(id,{ signal,target,resume,onTerminalFailure } = {}) {
+        async wait(id,{ signal,target,resume,onTerminalFailure,onArchiveFailure } = {}) {
             let task = await read(id,signal);
             assertModelTaskTarget(task,id,target);
             // 尚未发给上游的排队任务可能产生费用，只能由用户从任务记录中明确恢复。
@@ -65,6 +65,7 @@ export function createCloudModels(projectId: string, request: Request, revision:
                 assertModelTaskTarget(task,id,target);
                 if (task.status === "completed") return task;
                 if (task.status !== "running") {
+                    if (resume && task.status === "paused" && task.stage === "archive_failed" && !task.blocked) onArchiveFailure?.(task);
                     if (task.status !== "paused") onTerminalFailure?.(task);
                     throw new ModelExecutionError(task.code ?? "MODEL_FAILED",task.message);
                 }
