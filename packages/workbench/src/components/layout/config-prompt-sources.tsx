@@ -118,7 +118,7 @@ export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
                 </div>
                 <Button type="button" variant="ghost" aria-busy={refreshingAll} aria-disabled={refreshingAll} onClick={() => { if (!refreshingAll) void handleRefreshAll(); }}>
                     {refreshingAll ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : <RefreshCw aria-hidden className="size-4" />}
-                    全部立即拉取
+                    {cloud ? "拉取我的来源" : "全部立即拉取"}
                 </Button>
                 <span className="whitespace-nowrap text-xs text-muted-foreground">{schedule.lastFetchedAt ? `上次拉取 ${formatTime(schedule.lastFetchedAt)}` : "尚未定时拉取"}</span>
                 <Button type="button" ref={addButton} className="ml-auto" onClick={(event) => setEditor({ source: addSource(), trigger: event.currentTarget, open: true })}>
@@ -126,7 +126,7 @@ export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
                     新增来源
                 </Button>
             </div>
-            <div className="mb-4 text-xs text-muted-foreground">开启周期后，页面打开期间会按周期自动拉取所有启用的来源。</div>
+            <div className="mb-4 text-xs text-muted-foreground">{cloud ? "平台来源由管理员统一同步。此处的拉取周期只对我的来源生效。" : "开启周期后，页面打开期间会按周期自动拉取所有启用的来源。"}</div>
 
             <div className="space-y-2">
                 {cloud && <h3 className="pt-2 text-sm font-semibold">平台提供</h3>}
@@ -160,10 +160,10 @@ export function ConfigPromptSources({ signal }: { signal: AbortSignal }) {
                                 <Button type="button" variant="outline" size="xs" onClick={(event) => setViewing({ source, trigger: event.currentTarget, open: true })}>
                                     <Eye aria-hidden className="size-3.5" />查看内容
                                 </Button>
-                                <Button type="button" variant="outline" size="xs" aria-busy={busy} aria-disabled={busy} onClick={() => void handleRefreshOne(source)}>
+                                {!(cloud && source.builtIn) && <Button type="button" variant="outline" size="xs" aria-busy={busy} aria-disabled={busy} onClick={() => void handleRefreshOne(source)}>
                                     {busy ? <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> : <RefreshCw aria-hidden className="size-3.5" />}
                                     立即拉取
-                                </Button>
+                                </Button>}
                                 {!source.builtIn && <Button type="button" variant="outline" size="xs" onClick={(event) => setEditor({ source, trigger: event.currentTarget, open: true })}><Pencil aria-hidden className="size-3.5" />编辑来源</Button>}
                                 {!source.builtIn && <Button type="button" variant="outline" size="xs" className="prompt-source-delete" onClick={(event) => setDeleting({ source, trigger: event.currentTarget })}><Trash2 aria-hidden className="size-3.5" />删除</Button>}
                             </div>

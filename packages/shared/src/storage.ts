@@ -29,6 +29,10 @@ export interface StorageCollection {
  */
 export interface StorageAdapter {
     readonly kind: StorageMode;
+    readonly promptLibrary?: {
+        search(query: import("./prompt-data.js").PromptQuery): Promise<import("./prompt-data.js").PromptPage>;
+        sources(): Promise<import("./prompt-sources.js").PublishedSource[]>;
+    };
     readonly accountPreferences?: {
         accountId: string;
         initial: CloudPreferences;

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { History, Pencil, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { platformSource, promptFormats, promptIntervals, promptKinds, type SourceDirectory, type SourceEntry } from "@infinite-canvas/shared/prompt-sources";
+import { platformSource, promptFormats, promptIntervals, promptKinds, type SourceDirectory, type SourceEntry, type SyncRecord } from "@infinite-canvas/shared/prompt-sources";
+import type { RawPrompt } from "@infinite-canvas/shared/prompt-data";
 import { canvasApi, errorMessage } from "@/lib/canvas-api";
 
 const path = "/admin/prompt-sources";
@@ -16,21 +17,26 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
     const { source, version } = entry;
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [preview, setPreview] = useState<{ count: number; sample: RawPrompt }>();
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        const test = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "preview";
         const form = new FormData(event.currentTarget);
         const { password, ...fields } = Object.fromEntries(form);
         const parsed = platformSource.safeParse({ ...fields, groups: form.getAll("groups"), enabled: form.has("enabled"),
             subscribed: form.has("subscribed"), interval: Number(fields.interval), order: Number(fields.order) });
         if (!parsed.success) return setError("请核对标识、名称、HTTPS 地址和授权说明。");
         setBusy(true);
+        setError("");
+        setPreview(undefined);
         try {
+            if (test) return setPreview(await canvasApi<{ count: number; sample: RawPrompt }>(`${path}/preview`, parsed.data));
             await canvasApi(path, { source: parsed.data, version, password });
             onSave();
         } catch (reason) { setError(errorMessage(reason)); }
         finally { setBusy(false); }
     }
-    return <form onSubmit={submit} className="grid gap-4 text-sm">
+    return <form onSubmit={submit} onChange={() => setPreview(undefined)} className="grid gap-4 text-sm">
         <div className="grid grid-cols-2 gap-3">
             <label className={field}>展示名称<Input required name="name" defaultValue={source.name} /></label>
             <label className={field}>来源标识<Input required name="id" readOnly={!!version} defaultValue={source.id} placeholder="小写英文、数字、下划线或短横线" /></label>
@@ -57,7 +63,12 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
             <label><input type="checkbox" name="subscribed" defaultChecked={source.subscribed} /> 默认订阅</label></div>
         <label className={field}>管理员密码<Input type="password" autoComplete="current-password" required name="password" /></label>
         {error && <p role="alert" className="text-destructive">{error}</p>}
-        <Button disabled={busy}>保存来源</Button>
+        {preview && <div className="rounded-md bg-muted p-3">
+            <strong>解析成功，共 {preview.count} 条</strong><p className="mt-2 font-medium">{preview.sample.title}</p>
+            <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words">{preview.sample.prompt}</p>
+        </div>}
+        <div className="flex justify-end gap-2"><Button disabled={busy} variant="outline" type="submit" formNoValidate value="preview">测试连接并预览</Button>
+            <Button type="submit" disabled={busy}>保存来源</Button></div>
     </form>;
 }
 
@@ -65,6 +76,20 @@ export function PromptSourcesPage() {
     const [data, setData] = useState<SourceDirectory>();
     const [editing, setEditing] = useState<SourceEntry>();
     const [error, setError] = useState("");
+    const [syncing, setSyncing] = useState("");
+    const [logs, setLogs] = useState<{ name: string; rows: SyncRecord[] }>();
+    const [message, setMessage] = useState("");
+    async function synchronize({ source, version }: SourceEntry) {
+        setSyncing(source.id);
+        setMessage("");
+        try {
+            const result = await canvasApi<SyncRecord>(`${path}/${source.id}/sync`, { version });
+            reload();
+            if (result.error) setError(`${source.name} 同步失败，已保留上次成功的数据。${result.error}`);
+            else setMessage(`${source.name} 同步完成，共 ${result.count} 条，新增 ${result.added} 条，更新 ${result.changed} 条。`);
+        } catch (reason) { setError(errorMessage(reason)); }
+        finally { setSyncing(""); }
+    }
     function reload() {
         setError("");
         void canvasApi<SourceDirectory>(path).then(setData, reason => setError(errorMessage(reason)));
@@ -77,20 +102,39 @@ export function PromptSourcesPage() {
             <Button onClick={() => setEditing(empty)} disabled={!data}><Plus />新增来源</Button>
         </header>
         {error && <p role="alert" className="text-destructive">{error} <Button variant="outline" onClick={reload}>重新加载</Button></p>}
+        {message && <p role="status" className="text-sm">{message}</p>}
         {data && <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-sm">
-            <thead className="text-muted-foreground"><tr className="border-b"><th className="py-3">来源</th><th>格式与类型</th><th>可见范围</th><th>发布状态</th><th className="text-right">操作</th></tr></thead>
+            <thead className="text-muted-foreground"><tr className="border-b"><th className="py-3">来源</th><th>格式与类型</th><th>同步结果</th><th>可见范围</th><th>发布状态</th><th className="text-right">操作</th></tr></thead>
             <tbody>{data.entries.map(entry => {
                 const { source } = entry;
                 return <tr key={source.id} className="border-b hover:bg-muted/40">
                     <td className="py-4 pr-5"><a className="font-medium hover:underline" href={source.homepage} target="_blank" rel="noreferrer">{source.name}</a>
                         <div className="mt-1 text-xs text-muted-foreground">{source.id}</div></td>
                     <td className="pr-4">{promptFormats[source.format]} · {promptKinds[source.kind]}</td>
+                    <td className="pr-4 tabular-nums">{entry.status?.count ?? 0} 条
+                        <div className="mt-1 text-xs text-muted-foreground">{entry.status?.lastError ? <span className="text-destructive" title={entry.status.lastError}>同步失败</span>
+                            : entry.status?.lastSuccessAt ? new Date(entry.status.lastSuccessAt).toLocaleString() : "未同步"}</div></td>
                     <td className="pr-4">{source.groups.length ? `${source.groups.length} 个组` : "全体成员"}</td>
                     <td className="pr-4">{!source.enabled ? "已停用" : source.subscribed ? "默认订阅" : "可选订阅"}</td>
-                    <td className="text-right"><Button variant="ghost" size="sm" onClick={() => setEditing(entry)}><Pencil />编辑</Button></td>
+                    <td className="text-right">
+                        <Button variant="ghost" size="sm" disabled={!!syncing} onClick={() => void synchronize(entry)}>
+                            <RefreshCw className={syncing === source.id ? "animate-spin" : ""} />同步</Button>
+                        <Button variant="ghost" size="sm" onClick={() => void canvasApi<SyncRecord[]>(`${path}/${source.id}/logs`)
+                            .then(rows => setLogs({ name: source.name, rows }), reason => setError(errorMessage(reason)))}><History />记录</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setEditing(entry)}><Pencil />编辑</Button></td>
                 </tr>;
             })}</tbody>
         </table></div>}
+        <Dialog open={!!logs} onOpenChange={open => { if (!open) setLogs(undefined); }}>
+            <DialogContent className="max-h-[85dvh] overflow-auto">
+                <DialogHeader><DialogTitle>{logs?.name} · 同步记录</DialogTitle>
+                    <DialogDescription>失败时保留上次成功同步的内容。</DialogDescription></DialogHeader>
+                {logs?.rows.length ? logs.rows.map(row => <div key={row.at} className="border-t pt-3 text-sm">
+                    <time className="text-xs text-muted-foreground">{new Date(row.at).toLocaleString()}</time>
+                    <p>{row.error || `共 ${row.count} 条，新增 ${row.added} 条，更新 ${row.changed} 条`}</p>
+                </div>) : <p>尚无同步记录</p>}
+            </DialogContent>
+        </Dialog>
         <Dialog open={!!editing} onOpenChange={open => { if (!open) setEditing(undefined); }}>
             <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
                 <DialogHeader><DialogTitle>{editing?.version ? "编辑提示词来源" : "新增提示词来源"}</DialogTitle>

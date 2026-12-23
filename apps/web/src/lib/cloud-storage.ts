@@ -78,6 +78,10 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
     return {
         kind: "cloud",
         accountPreferences,
+        promptLibrary: {
+            search: query => canvasApi("/prompts/search", query),
+            sources: () => canvasApi("/prompt-sources"),
+        },
         projects: {
             ...inactive,
             initialProjectId,

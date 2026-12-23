@@ -27,10 +27,12 @@ export const platformSource = z.object({
     groups: z.array(z.string().uuid()), interval: z.number().refine(value => promptIntervals.some(minutes => minutes === value)),
 }).strict();
 export type PlatformSource = z.infer<typeof platformSource>;
-export type SourceEntry = { source: PlatformSource; version: number };
+export type SourceEntry = { source: PlatformSource; version: number; status?: SourceStatus };
 export type SourceDirectory = { entries: SourceEntry[]; groups: { id: string; name: string }[] };
-export type PublishedSource = Pick<PlatformSource, "id" | "name" | "homepage" | "url" | "subscribed">;
+export type PublishedSource = Pick<PlatformSource, "id" | "name" | "homepage" | "subscribed"> & SourceStatus;
 export const platformPresets: PlatformSource[] = DEFAULT_PROMPT_SOURCES.map(({ id, name, homepage, url }, order) => ({
     id, name, homepage, url, order, enabled: true, subscribed: true, groups: [], format: "standard", kind: "IMAGE",
     interval: 30, license: id.startsWith("youmind-") ? "CC BY 4.0" : "参见原项目及作者声明",
 }));
+export type SyncRecord = { sourceId: string; count: number; added: number; changed: number; error: string; at: string };
+export type SourceStatus = { count: number; lastSuccessAt: string | null; lastError: string };

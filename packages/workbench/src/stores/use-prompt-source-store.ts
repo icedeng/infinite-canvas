@@ -36,8 +36,8 @@ type PromptSourceConfig = Pick<PromptSourceStore, "sources" | "schedule">;
 const account = storage?.accountPreferences;
 const subscriptions = account?.initial.prompts?.subscriptions ?? Object.fromEntries(
     (account?.initial.prompts?.sources ?? []).filter(source => source.builtIn).map(source => [source.id, source.enabled]));
-const defaults = account ? account.promptSources.map(({ id, name, url, homepage, subscribed }) =>
-    createPromptSource({ id, name, url, homepage, enabled: subscriptions[id] ?? subscribed, builtIn: true })) : DEFAULT_PROMPT_SOURCES;
+const defaults = account ? account.promptSources.map(({ id, name, homepage, subscribed }) =>
+    createPromptSource({ id, name, homepage, enabled: subscriptions[id] ?? subscribed, builtIn: true })) : DEFAULT_PROMPT_SOURCES;
 const preferences = createJSONStorage<PromptSourceConfig>(() => account ? {
     getItem: () => account.initial.prompts ? JSON.stringify({ state: account.initial.prompts, version: 0 }) : null,
     setItem: () => undefined, removeItem: () => undefined,

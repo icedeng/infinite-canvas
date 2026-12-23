@@ -5,7 +5,7 @@ import { MOTION_EASE, Skeleton } from "@workbench/components/ui/react-bits";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { SidePanelSearch } from "./search";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { BookOpen, ChevronRight, Eye, FileText, Plus } from "lucide-react";
 import type { PluginCanvasSideTab } from "@infinite-canvas/plugin-sdk";
 import { canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
@@ -14,7 +14,7 @@ import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { runPluginCallback } from "@workbench/lib/plugins/runtime";
 import { PromptDetailDialog } from "@workbench/components/prompts/prompt-detail-dialog";
-import { fetchSourcePrompts, type Prompt } from "@workbench/services/api/prompts";
+import { fetchSourcePage, type Prompt } from "@workbench/services/api/prompts";
 import { usePromptSourceStore } from "@workbench/stores/use-prompt-source-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 
@@ -49,16 +49,15 @@ export function CanvasPromptsTab({ ctx, view }: ComponentProps<PluginCanvasSideT
 
 function PromptSourceGroup({ sourceId, sourceName, keyword, open, onToggle, onInsert, onView }: { sourceId: string; sourceName: string; keyword: string; open: boolean; onToggle: () => void; onInsert: (prompt: Prompt) => Promise<void>; onView: (prompt: Prompt) => void }) {
     const showResults = open || !!keyword;
-    const query = useQuery({ queryKey: ["side-panel-prompts", sourceId], queryFn: () => fetchSourcePrompts(sourceId), enabled: showResults, staleTime: 1000 * 60 * 60 });
-    const filtered = useMemo(() => {
-        const items = query.data || [];
-        const value = keyword.toLowerCase();
-        if (!value) return items;
-        return items.filter((item) => [item.title, item.prompt, ...item.tags].join(" ").toLowerCase().includes(value));
-    }, [query.data, keyword]);
+    const query = useInfiniteQuery({
+        queryKey: ["side-panel-prompts", sourceId, keyword], enabled: showResults, initialPageParam: 1,
+        queryFn: ({ pageParam }) => fetchSourcePage(sourceId, keyword, pageParam, 20),
+        getNextPageParam: (last, pages) => pages.length * 20 < last.total ? pages.length + 1 : undefined,
+    });
+    const filtered = query.data?.pages.flatMap(page => page.items) ?? [];
     return <div>
         <button type="button" onClick={onToggle} className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-xs font-semibold opacity-75 transition hover:opacity-100">
-            <ChevronRight className={cn("size-3.5 transition-transform", showResults && "rotate-90")} /><BookOpen className="size-3.5" /><span className="min-w-0 flex-1 truncate">{sourceName}</span>{showResults && query.isSuccess ? <span className="opacity-50">{filtered.length}</span> : null}
+            <ChevronRight className={cn("size-3.5 transition-transform", showResults && "rotate-90")} /><BookOpen className="size-3.5" /><span className="min-w-0 flex-1 truncate">{sourceName}</span>{showResults && query.isSuccess ? <span className="opacity-50">{query.data.pages[0].total}</span> : null}
         </button>
         <AnimatePresence initial={false}>
             {showResults ? <motion.div
@@ -78,6 +77,7 @@ function PromptSourceGroup({ sourceId, sourceName, keyword, open, onToggle, onIn
                     </div>)}
                 </div> : query.isError ? <button type="button" onClick={() => void query.refetch()} className="block w-full py-4 text-center text-xs text-red-500 opacity-80 transition hover:opacity-100">加载失败，点击重试</button> : filtered.length ? <div className="space-y-1.5">
                     {filtered.map((item) => <PromptRow key={item.id} item={item} onInsert={() => void onInsert(item)} onView={() => onView(item)} />)}
+                    {query.hasNextPage && <button type="button" disabled={query.isFetchingNextPage} className="w-full py-2 text-xs" onClick={() => void query.fetchNextPage()}>加载更多</button>}
                 </div> : <div className="py-4 text-center text-xs opacity-40">{keyword ? "无匹配提示词" : "该来源暂无提示词"}</div>}
             </motion.div> : null}
         </AnimatePresence>

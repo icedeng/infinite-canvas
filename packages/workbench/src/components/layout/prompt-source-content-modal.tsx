@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { PromptDetailDialog } from "@workbench/components/prompts/prompt-detail-dialog";
 import { useCopyText } from "@workbench/hooks/use-copy-text";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { fetchSourcePrompts, refreshSource, type Prompt } from "@workbench/services/api/prompts";
+import { storage } from "@workbench/services/storage/runtime";
+import { fetchSourcePage, refreshSource, type Prompt } from "@workbench/services/api/prompts";
 import { savePromptAssets } from "@workbench/services/prompt-assets";
 import type { PromptSource } from "@workbench/services/api/prompt-source-presets";
 import "./prompt-source-content-modal.css";
@@ -18,6 +19,7 @@ const pageSize = 10;
 
 export function PromptSourceContentModal({ source, open, signal, trigger, onClose }: { source: PromptSource; open: boolean; signal: AbortSignal; trigger: HTMLButtonElement; onClose: () => void }) {
     const [items, setItems] = useState<Prompt[]>([]);
+    const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
     const table = useRef<HTMLTableElement>(null);
     const [loading, setLoading] = useState(false);
@@ -26,18 +28,23 @@ export function PromptSourceContentModal({ source, open, signal, trigger, onClos
     const activeView = useRef<AbortSignal | null>(null);
     const reading = useRef<AbortSignal | null>(null);
     const [saving, setSaving] = useState<string[]>([]);
-    const load = useCallback(async (force: boolean) => {
+    const load = useCallback(async (force: boolean, target = 1) => {
         const view = activeView.current;
         if (!view || view.aborted || reading.current === view) return;
         reading.current = view;
         setLoading(true);
         try {
-            if (force) await refreshSource(source.id);
+            if (force && !(source.builtIn && storage.promptLibrary)) await refreshSource(source.id);
             if (view.aborted) return;
-            const next = await fetchSourcePrompts(source.id);
+            let next = await fetchSourcePage(source.id, "", target, pageSize);
+            if (!view.aborted && target > 1 && !next.items.length) {
+                target = 1;
+                next = await fetchSourcePage(source.id, "", target, pageSize);
+            }
             if (!view.aborted) {
-                setItems(next);
-                setPage((current) => Math.max(1, Math.min(current, Math.ceil(next.length / pageSize))));
+                setItems(next.items);
+                setPage(target);
+                setTotal(next.total);
             }
         } catch (error) {
             if (!view.aborted) {
@@ -53,6 +60,7 @@ export function PromptSourceContentModal({ source, open, signal, trigger, onClos
         setDetail(null);
         setSaving([]);
         setItems([]);
+        setTotal(0);
         setPage(1);
         if (!open) return;
         const controller = new AbortController();
@@ -101,9 +109,9 @@ export function PromptSourceContentModal({ source, open, signal, trigger, onClos
                             <header className="mb-2 flex flex-wrap items-center justify-between gap-2 pr-6">
                                 <div className="min-w-0">
                                     <Dialog.Title className="break-words text-base font-semibold">{source.name} · 提示词内容</Dialog.Title>
-                                    <Dialog.Description className="mt-0.5 text-xs text-muted-foreground">共 {items.length} 条</Dialog.Description>
+                                    <Dialog.Description className="mt-0.5 text-xs text-muted-foreground">共 {total} 条</Dialog.Description>
                                 </div>
-                                <Button type="button" size="xs" variant="outline" aria-disabled={loading} aria-busy={loading} onClick={() => void load(true)}>
+                                <Button type="button" size="xs" variant="outline" aria-disabled={loading} aria-busy={loading} onClick={() => void load(true, page)}>
                                     {loading ? <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> : <RefreshCw aria-hidden className="size-3.5" />}立即更新
                                 </Button>
                             </header>
@@ -114,7 +122,7 @@ export function PromptSourceContentModal({ source, open, signal, trigger, onClos
                                         <TableRow>{["封面", "标题", "标签", "操作"].map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}</TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {items.slice((page - 1) * pageSize, page * pageSize).map((item) => <TableRow key={item.id}>
+                                        {items.map((item) => <TableRow key={item.id}>
                                             <TableCell>{item.coverUrl ? <img src={item.coverUrl} alt="" className="size-12 rounded object-cover" /> : <div className="size-12 rounded bg-muted" />}</TableCell>
                                             <TableCell>
                                                 <div className="truncate font-medium">{item.title}</div>
@@ -139,8 +147,8 @@ export function PromptSourceContentModal({ source, open, signal, trigger, onClos
                                 {loading && <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="正在拉取提示词"><LoaderCircle aria-hidden className="size-5 animate-spin" /></div>}
                             </div>
                             {items.length > 0 && <nav aria-label="提示词内容分页" className="my-4">
-                                <Pagination prefixCls="prompt-content-pages" current={page} pageSize={pageSize} total={items.length} showSizeChanger={false}
-                                    onChange={(next) => { setPage(next); table.current?.parentElement?.scrollTo({ top: 0 }); }}
+                                <Pagination prefixCls="prompt-content-pages" current={page} pageSize={pageSize} total={total} showSizeChanger={false}
+                                    onChange={(next) => { void load(false, next); table.current?.parentElement?.scrollTo({ top: 0 }); }}
                                     prevIcon={<button type="button" tabIndex={-1} aria-label="上一页"><ChevronLeft /></button>}
                                     nextIcon={<button type="button" tabIndex={-1} aria-label="下一页"><ChevronRight /></button>}
                                     jumpPrevIcon={<Ellipsis />} jumpNextIcon={<Ellipsis />} />

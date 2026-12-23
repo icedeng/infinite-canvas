@@ -515,3 +515,22 @@ CREATE TABLE IF NOT EXISTS canvas.prompt_sources (
     version integer NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS prompt_source_name ON canvas.prompt_sources (lower(source->>'name'));
+ALTER TABLE canvas.prompt_sources ADD COLUMN IF NOT EXISTS last_success timestamptz;
+ALTER TABLE canvas.prompt_sources ADD COLUMN IF NOT EXISTS last_attempt timestamptz;
+ALTER TABLE canvas.prompt_sources ADD COLUMN IF NOT EXISTS last_error text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS canvas.prompts (
+    source_id text NOT NULL REFERENCES canvas.prompt_sources,
+    id text NOT NULL,
+    item jsonb NOT NULL,
+    position integer NOT NULL,
+    active boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (source_id,id)
+);
+CREATE TABLE IF NOT EXISTS canvas.prompt_sync_logs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source_id text NOT NULL REFERENCES canvas.prompt_sources,
+    actor_id uuid REFERENCES canvas.users,
+    at timestamptz NOT NULL DEFAULT now(),
+    total integer NOT NULL, added integer NOT NULL, changed integer NOT NULL, error text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prompt_sync_by_source ON canvas.prompt_sync_logs(source_id,id DESC);

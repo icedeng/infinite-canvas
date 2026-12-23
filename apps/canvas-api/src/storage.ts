@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lookup } from "node:dns";
+import { publicLookup } from "./public-lookup.js";
 import { Agent } from "node:https";
-import type { LookupFunction } from "node:net";
 import ipaddr from "ipaddr.js";
 import { isPublicMediaUrl } from "@infinite-canvas/model-runtime/object-storage";
 import { seal, unseal } from "./vault.js";
@@ -36,17 +35,6 @@ function allowedOrigin(value: string) {
         (config.CANVAS_ORIGIN.startsWith("http:") && url.protocol === "http:" && url.hostname === "127.0.0.1"));
 }
 
-// 每次建立连接时校验实际目标，包括虚拟主机式寻址拼入的桶名。
-const publicLookup: LookupFunction = (host, options, done) => {
-    lookup(host, { ...options, all: true }, (error, addresses) => {
-        if (error) return done(error, "");
-        if (!addresses.length || addresses.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
-            return done(new Error("存储服务地址需解析至公网"), "");
-        }
-        if (options.all) return done(null, addresses);
-        done(null, addresses[0].address, addresses[0].family);
-    });
-};
 const required = z.string().trim().min(1);
 const credentials = z.object({ accessKeyId: required, secretAccessKey: required });
 export const profileInput = z.object({

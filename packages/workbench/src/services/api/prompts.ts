@@ -150,9 +150,13 @@ async function getSourcePrompts(source: PromptSource): Promise<Prompt[]> {
     return usePromptSourceStore.getState().sources.includes(source) ? latest?.items ?? [] : [];
 }
 
+function deviceSources() {
+    return enabledSources().filter(source => !storage.promptLibrary || !source.builtIn);
+}
+
 async function getAllPrompts(): Promise<Prompt[]> {
     const settled = await Promise.all(
-        enabledSources().map(async (source) => {
+        deviceSources().map(async (source) => {
             try {
                 return await getSourcePrompts(source);
             } catch {
@@ -172,23 +176,33 @@ export async function fetchPrompts({ keyword = "", tag = [], category = ALL_PROM
     const filtered = filterPrompts(items, { keyword: normalizedKeyword, category, tags: tag });
     const categories = enabledSources().map((source) => source.name);
 
+    const offset = (normalizedPage - 1) * normalizedPageSize;
+    const ids = enabledSources().filter(source => source.builtIn && (!isActiveOption(category) || category === source.name)).map(source => source.id);
+    const remote = storage.promptLibrary && ids.length ? await storage.promptLibrary.search({
+        ids, keyword: normalizedKeyword, tags: tag, offset, count: normalizedPageSize,
+    }) : { items: [], total: 0, tags: [] };
+    const localOffset = Math.max(0, offset - remote.total);
     return {
-        items: filtered.slice((normalizedPage - 1) * normalizedPageSize, normalizedPage * normalizedPageSize),
-        tags: collectTags(withoutTagFilter),
+        items: [...remote.items, ...filtered.slice(localOffset, localOffset + normalizedPageSize - remote.items.length)],
+        tags: [...new Set([...remote.tags, ...collectTags(withoutTagFilter)])],
         categories,
-        total: filtered.length,
+        total: filtered.length + remote.total,
     };
 }
 
-export async function fetchSourcePrompts(sourceId: string): Promise<Prompt[]> {
-    const source = usePromptSourceStore.getState().sources.find((item) => item.id === sourceId);
+export async function fetchSourcePage(sourceId: string, keyword: string, page: number, count: number) {
+    const source = usePromptSourceStore.getState().sources.find(item => item.id === sourceId);
     if (!source) throw new Error("提示词来源不存在");
-    return getSourcePrompts(source);
+    const offset = (page - 1) * count;
+    if (storage.promptLibrary && source.builtIn) return storage.promptLibrary.search({ ids: [sourceId], keyword, tags: [], offset, count });
+    const items = filterPrompts(await getSourcePrompts(source), { keyword: keyword.trim().toLowerCase(), category: ALL_PROMPTS_OPTION, tags: [] });
+    return { items: items.slice(offset, offset + count), total: items.length };
 }
 
 export async function refreshSource(sourceId: string): Promise<PromptSourceRefreshResult> {
     const source = usePromptSourceStore.getState().sources.find((item) => item.id === sourceId);
     if (!source) throw new Error("提示词来源不存在");
+    if (storage.promptLibrary && source.builtIn) throw new Error("平台来源由管理员同步");
     const result = await getOrStartRefresh(source);
     if (!result) throw new Error("提示词来源已更改，请重新拉取。");
     if (!result.success) throw new Error(result.lastError);
@@ -196,13 +210,13 @@ export async function refreshSource(sourceId: string): Promise<PromptSourceRefre
 }
 
 export async function refreshAllSources(): Promise<PromptSourceRefreshSummary> {
-    const results = await Promise.all(enabledSources().map(getOrStartRefresh));
+    const results = await Promise.all(deviceSources().map(getOrStartRefresh));
     return summarizeRefresh(results);
 }
 
 export async function refreshDueSources(maxAgeMs: number): Promise<PromptSourceRefreshSummary> {
     const sources = await Promise.all(
-        enabledSources().map(async (source) => {
+        deviceSources().map(async (source) => {
             const cached = await readSourceCache(source);
             const lastSuccess = cached?.lastSuccessAt ? new Date(cached.lastSuccessAt).getTime() : 0;
             return !lastSuccess || Boolean(cached?.lastError) || Date.now() - lastSuccess >= maxAgeMs ? source : null;
@@ -213,8 +227,13 @@ export async function refreshDueSources(maxAgeMs: number): Promise<PromptSourceR
 }
 
 export async function fetchPromptSourceStatuses(): Promise<Record<string, PromptSourceStatus>> {
+    const platform = await storage.promptLibrary?.sources();
     const entries = await Promise.all(
         usePromptSourceStore.getState().sources.map(async (source) => {
+            if (platform && source.builtIn) {
+                const status = platform.find(item => item.id === source.id);
+                return [source.id, { sourceId: source.id, count: status?.count ?? 0, lastSuccessAt: status?.lastSuccessAt ?? "", lastError: status?.lastError ?? "来源已停用" }] as const;
+            }
             const cache = await readSourceCache(source);
             return [source.id, { sourceId: source.id, count: cache?.items?.length || 0, lastSuccessAt: cache?.lastSuccessAt || "", lastError: cache?.lastError ? refreshFailure : "" }] as const;
         }),

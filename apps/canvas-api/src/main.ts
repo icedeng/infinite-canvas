@@ -19,6 +19,7 @@ import { quotas } from "./quotas.js";
 import { site, startSite } from "./site.js";
 import { operations } from "./operations.js";
 import { pluginRoutes } from "./plugins.js";
+import { startPromptSync } from "./prompts/sync.js";
 import { promptRoutes } from "./prompts/routes.js";
 import { security } from "./security.js";
 
@@ -106,7 +107,7 @@ const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 app.use(handleError);
 
-await db.query("SELECT 1 FROM canvas.prompt_sources, canvas.preferences, canvas.creation_records, canvas.creation_assets, canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
+await db.query("SELECT 1 FROM canvas.prompts, canvas.prompt_sync_logs, canvas.prompt_sources, canvas.preferences, canvas.creation_records, canvas.creation_assets, canvas.users, canvas.sessions, canvas.invitations, canvas.projects, canvas.project_assets, canvas.libraries, canvas.library_assets LIMIT 0");
 await db.query("SELECT a.resource_key FROM canvas.audit_logs a,canvas.asset_links LIMIT 0");
 await db.query("SELECT 1 FROM canvas.schema_version,canvas.incident_events,canvas.backup_records LIMIT 0");
 await db.query("SELECT p.overrides FROM canvas.plugin_data,canvas.plugin_policy p,canvas.plugin_events,canvas.plugin_assets LIMIT 0");
@@ -122,12 +123,14 @@ await db.query(`UPDATE canvas.generation_tasks SET status='interrupted', ended_a
     WHERE kind IN ('text','chat') AND status='running'`);
 let stopWorkers: (() => Promise<void>) | undefined;
 const stopSite = await startSite();
+const stopPromptSync = startPromptSync();
 const server = app.listen(config.CANVAS_PORT, "127.0.0.1", () => {
     stopWorkers = startWorkers?.();
     console.log(`Canvas API 启动于 127.0.0.1:${config.CANVAS_PORT}`);
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
     stopSite();
+    stopPromptSync();
     const drained = stopWorkers?.();
     server.close(() => void Promise.resolve(drained).then(() => db.end()));
 });
