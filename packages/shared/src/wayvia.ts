@@ -257,7 +257,7 @@ export type AuditEvent = {
 };
 
 export type GenerationSummary = {
-    id: string; username: string; projectId: string; kind: "chat" | "text" | "image" | "video" | "audio";
+    id: string; username: string; projectId: string | null; kind: "chat" | "text" | "image" | "video" | "audio";
     model: string; scriptId: string; status: string; problem: string | null;
     createdAt: string; endedAt: string | null; requestId: string;
 };
@@ -278,7 +278,7 @@ export type RecoveryItem = {
 };
 export type RecoveryList = {items:RecoveryItem[]; requestId:string};
 export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
-    taskId: string | null; projectTitle:string; projectDeleted:boolean;
+    taskId: string | null; projectTitle:string | null; projectDeleted:boolean;
     outputs: { id: string; ordinal: number; mime: string | null; review:keyof typeof reviewStates|null }[];
 };
 export const taskStates: Record<string, string> = {

@@ -89,9 +89,9 @@ export function GenerationHistory() {
             {rows.map(task => <li key={task.id} className="grid gap-3 py-5 sm:grid-cols-[1fr_auto]">
                 <div className="min-w-0">
                     <h2 className="truncate font-medium">{taskKinds[task.kind]} · {task.model} · {task.suspended && ["queued","waiting"].includes(task.status) ? "已暂停" : taskStates[task.status]}</h2>
-                    <p className="mt-1 break-words text-sm text-muted-foreground">{new Date(task.createdAt).toLocaleString("zh-CN")} · {task.projectDeleted
+                    <p className="mt-1 break-words text-sm text-muted-foreground">{new Date(task.createdAt).toLocaleString("zh-CN")} · {!task.projectId ? <a className="underline" href="/create/history">独立创作</a> : task.projectDeleted
                         ? `${task.projectTitle}（已删除）` : <a className="underline" href={`/canvas/${encodeURIComponent(task.projectId)}`}>{task.projectTitle || "未命名画布"}</a>}</p>
-                    {!filters.get("project") && <a className="mt-1 inline-block text-sm hover:underline" href={`/history?${new URLSearchParams([...filters,["project",task.projectId]])}`}>只看此画布</a>}
+                    {task.projectId && !filters.get("project") && <a className="mt-1 inline-block text-sm hover:underline" href={`/history?${new URLSearchParams([...filters,["project",task.projectId]])}`}>只看此画布</a>}
                     {!task.outputs.length && task.status==="completed" && <p className="mt-2 text-sm text-muted-foreground">本次调用没有留存可查看的结果。</p>}
                     {task.problem && <p className="mt-2 text-sm text-destructive">{task.problem}</p>}
                 </div>

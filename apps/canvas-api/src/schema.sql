@@ -195,6 +195,23 @@ CREATE TABLE IF NOT EXISTS canvas.generation_tasks (
     UNIQUE (user_id, id),
     FOREIGN KEY (user_id,project_id) REFERENCES canvas.projects(user_id,project_id)
 );
+ALTER TABLE canvas.generation_tasks ALTER COLUMN project_id DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS canvas.creation_records (
+    user_id uuid NOT NULL REFERENCES canvas.users,
+    kind text NOT NULL CHECK (kind IN ('agent','image','audio','video')),
+    id uuid NOT NULL,
+    document jsonb,
+    PRIMARY KEY (user_id,kind,id)
+);
+CREATE TABLE IF NOT EXISTS canvas.creation_assets (
+    user_id uuid NOT NULL,
+    kind text NOT NULL,
+    id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    PRIMARY KEY (user_id,kind,id,asset_id),
+    FOREIGN KEY (user_id,kind,id) REFERENCES canvas.creation_records(user_id,kind,id),
+    FOREIGN KEY (user_id,asset_id) REFERENCES canvas.assets(user_id,id)
+);
 CREATE INDEX IF NOT EXISTS recent_tasks ON canvas.generation_tasks(created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS owner_tasks ON canvas.generation_tasks(user_id,created_at DESC,id DESC);
 ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS channel_id text;
@@ -399,7 +416,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-channels-1'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-creation-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,
@@ -458,6 +475,7 @@ CREATE INDEX IF NOT EXISTS chats_by_asset ON canvas.chat_assets(user_id,asset_id
 CREATE INDEX IF NOT EXISTS works_by_asset ON canvas.work_assets(user_id,asset_id);
 CREATE OR REPLACE VIEW canvas.asset_links AS
     SELECT user_id,asset_id,'canvas' AS kind,project_id AS ref FROM canvas.project_assets
+    UNION ALL SELECT user_id,asset_id,'creation',id::text FROM canvas.creation_assets
     UNION ALL SELECT user_id,asset_id,'chat',thread_id FROM canvas.chat_assets
     UNION ALL SELECT user_id,asset_id,'library','library' FROM canvas.library_assets
     UNION ALL SELECT user_id,asset_id,'work',work_id FROM canvas.work_assets

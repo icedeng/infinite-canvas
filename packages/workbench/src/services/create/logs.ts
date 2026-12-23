@@ -59,6 +59,7 @@ export type VideoLog = {
 
 export type AudioLog = {
     kind: "audio";
+    taskId?: string;
     id: string;
     generationId: string;
     sessionId?: string;

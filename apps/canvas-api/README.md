@@ -22,6 +22,8 @@ pnpm --filter @infinite-canvas/canvas-api init-admin 你的管理员登录名
 pnpm --filter @infinite-canvas/canvas-api start
 ```
 
+独立创作需要 `wayvia-creation-1`，运行角色需要 `creation_records` 的查询、插入和更新权限，以及 `creation_assets` 的查询、插入和删除权限。`/creation/:kind` 按当前账号读写对话、图片、视频和音频记录。独立任务的 `project_id` 为空，媒体任务绑定到已保存的记录和任务编号。删除对话不撤销已受理的任务，管理审计和个人生成历史仍保留任务与输出。
+
 初始化命令创建 `canvas` schema 和所需表、字段、索引，不删除旧库。为运行账号授予 schema 的 USAGE、业务表的 SELECT/INSERT/UPDATE/DELETE、审计表的 SELECT/INSERT 和必要的序列权限。已有管理员时 `init-admin` 拒绝重复执行。数据库连接、初始化或权限失败时先排查配置，不能通过删库重置。
 
 管理员默认登录进入 `/admin/overview`，可直接查看全部任务与结果、按状态筛选任务，按账号查看画布数量、已归档原件、预览和待确认上传。统计来自业务记录，不代表存储桶实际占用或在线状态。`/admin/users` 支持按登录时间和会话标识撤销单次登录，`/admin/audit` 可按账号、动作、请求及资源标识查询管理操作、登录失败、管理权限拒绝及激活事件。

@@ -16,7 +16,7 @@ import { metrics } from "./operations.js";
 export const models = Router();
 const identity = z.object({
     groupId: z.string().min(1), model: z.string().min(1), scriptId: z.enum(cloudTextScripts),
-    revision: z.number().int(), projectId: z.string().min(1),
+    revision: z.number().int(), projectId: z.string().min(1).nullable(),
 });
 const text = identity.extend({
     reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]),
@@ -115,8 +115,8 @@ models.post(["/execute", "/chat"], async (req, res) => {
         await checkGeneration(client,owner.id,kind);
         const channel = await connection(owner.id,input.groupId,input.revision,input,client);
         const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks (user_id,project_id,kind,model,script_id,status,request_id,channel_id,provider_host)
-            SELECT user_id,project_id,$3,$4,$5,'running',$6,$7,$8 FROM canvas.projects
-            WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL RETURNING id`,
+            SELECT $1::uuid,$2::text,$3,$4,$5,'running',$6,$7,$8 WHERE $2::text IS NULL OR EXISTS (
+                SELECT 1 FROM canvas.projects WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL) RETURNING id`,
         [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId,channel.channelId,channel.host]);
         if (!task) throw new ApiError(404, "画布不存在");
         return { task, ...channel };

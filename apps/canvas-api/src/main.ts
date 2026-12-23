@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { db } from "./db.js";
 import { ApiError } from "./session.js";
 import { users } from "./users.js";
+import { creation } from "./creation.js";
 import { projects } from "./projects.js";
 import { library } from "./library.js";
 import { overview } from "./overview.js";
@@ -30,6 +31,7 @@ app.use((req, res, next) => {
     }
     next();
 });
+app.use("/api/canvas/creation", express.json({ limit: config.CANVAS_PROJECT_BYTES }), creation);
 app.use("/api/canvas/projects", express.json({ limit: config.CANVAS_PROJECT_BYTES }), projects);
 app.use("/api/canvas/works", express.json({ limit: config.CANVAS_PROJECT_BYTES }), works);
 app.use("/api/canvas/library", express.json({ limit: config.CANVAS_PROJECT_BYTES }), library);

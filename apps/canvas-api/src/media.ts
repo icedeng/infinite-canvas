@@ -19,9 +19,12 @@ export const timing = z.object({
 
 const name = z.string().min(1);
 const uuid = z.string().uuid();
-const target = z.object({ page: z.literal("canvas"), projectId: name, nodeId: name, slotId: name.optional() }).strict();
+const target = z.union([
+    z.object({ page: z.literal("canvas"), projectId: name, nodeId: name, slotId: name.optional() }).strict(),
+    z.object({ page: z.enum(["image", "audio", "video"]), recordId: uuid }).strict(),
+]);
 const base = z.object({
-    taskId: uuid, target, projectId: name, revision: z.number().int(), groupId: name, model: name, prompt: z.string(),
+    taskId: uuid, target, projectId: name.nullable(), revision: z.number().int(), groupId: name, model: name, prompt: z.string(),
 }).strict();
 const submission = z.discriminatedUnion("kind", [
     base.extend({
@@ -74,7 +77,7 @@ async function snapshot(user: string, id: string) {
 media.post("/", async (req, res) => {
     const input = submission.parse(req.body);
     const { taskId, projectId, target, groupId, revision, model, scriptId, kind } = input;
-    if (target.projectId !== projectId) throw new ApiError(409, "任务目标与当前画布不匹配");
+    if (target.page === "canvas" ? target.projectId !== projectId : projectId !== null || target.page !== kind) throw new ApiError(409, "任务目标与当前画布不匹配");
     const owner = await transaction(async client => {
         const user = await account(req, client);
         const existing = await client.query("SELECT input=$3::jsonb AS same FROM canvas.media_jobs WHERE user_id=$1 AND client_id=$2", [user.id,taskId,input]);
@@ -87,14 +90,22 @@ media.post("/", async (req, res) => {
         const accepting = await client.query(`SELECT 1 FROM canvas.queue_control
             WHERE accepting AND NOT canvas.queue_restricted(rules,$1,$2,$3,false) FOR SHARE`,[kind,host,model]);
         if (!accepting.rowCount) throw new ApiError(409, "管理员已暂停接收此类媒体任务");
-        const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
-            WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (
-                SELECT 1 FROM jsonb_array_elements(p.document->'nodes') n,
-                    jsonb_array_elements(n->'metadata'->'tasks') b
-                WHERE n->>'id'=$3 AND b->>'nodeId'=$3 AND b->>'projectId'=$2 AND b->>'taskId'=$4
-                AND b->>'slotId' IS NOT DISTINCT FROM $5
-            ) FOR SHARE`, [user.id,projectId,target.nodeId,taskId,target.slotId]);
-        if (!project) throw new ApiError(409, "请先保存画布及当前任务目标");
+        if (target.page === "canvas") {
+            const { rows: [project] } = await client.query(`SELECT 1 FROM canvas.projects p
+                WHERE p.user_id=$1 AND p.project_id=$2 AND deleted_at IS NULL AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(p.document->'nodes') n,
+                        jsonb_array_elements(n->'metadata'->'tasks') b
+                    WHERE n->>'id'=$3 AND b->>'nodeId'=$3 AND b->>'projectId'=$2 AND b->>'taskId'=$4
+                    AND b->>'slotId' IS NOT DISTINCT FROM $5
+                ) FOR SHARE`, [user.id,projectId,target.nodeId,taskId,target.slotId]);
+            if (!project) throw new ApiError(409, "请先保存画布及当前任务目标");
+        } else {
+            const record = await client.query(`SELECT 1 FROM canvas.creation_records
+                WHERE user_id=$1 AND kind=$2 AND id=$3 AND document->>'status'='pending'
+                AND (document->>'taskId'=$4 OR document->'tasks' @> jsonb_build_array(jsonb_build_object('taskId',$4::text))) FOR SHARE`,
+            [user.id,kind,target.recordId,taskId]);
+            if (!record.rowCount) throw new ApiError(409, "请先保存当前创作记录与任务编号");
+        }
         const { rows: [store] } = await client.query("SELECT id FROM canvas.storage_profiles WHERE status='active' FOR SHARE");
         if (!store) throw new ApiError(409, "管理员尚未启用对象存储");
         const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks

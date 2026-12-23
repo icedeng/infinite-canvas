@@ -45,6 +45,31 @@ function files(collection: "images" | "media" | "previews" | "plugin-files",owne
     };
 }
 
+function creationRecords(kind: "agent" | "image" | "audio" | "video"): StorageCollection {
+    const path = `/creation/${kind}`;
+    // Agent 流式消息可能连续更新，同一对话不能让较早的请求覆盖最终回复。
+    const pending = new Map<string, Promise<void>>();
+    function write(id: string, body: object) {
+        const request = (pending.get(id) ?? Promise.resolve()).catch(() => undefined)
+            .then(() => canvasApi<void>(`${path}/${encodeURIComponent(id)}`, body));
+        pending.set(id, request);
+        return request.finally(() => { if (pending.get(id) === request) pending.delete(id); });
+    }
+    return {
+        ...inactive,
+        getItem: <T>(id: string) => canvasApi<T | null>(`${path}?id=${encodeURIComponent(id)}`),
+        async setItem(id, value) { await write(id, { value }); return value; },
+        removeItem: id => write(id, { remove: true }),
+        async iterate<T, R>(iterator: (value: T, key: string, index: number) => R) {
+            const rows = await canvasApi<(T & { id: string })[]>(path);
+            for (const [index, row] of rows.entries()) {
+                const result = iterator(row, row.id, index + 1);
+                if (result !== undefined) return result;
+            }
+        },
+    };
+}
+
 export function cloudStorage(userId: string, initialProjectId: string, report: (message: string) => void): StorageAdapter {
     const revisions = new Map<string, number>();
     const preferencesKey = (key: string) => `wayvia:view:${userId}:${key}`;
@@ -97,7 +122,8 @@ export function cloudStorage(userId: string, initialProjectId: string, report: (
                 return library ? JSON.stringify(library) as T : null;
             },
         },
-        agentRecords: inactive, imageRecords: inactive, audioRecords: inactive, videoRecords: inactive,
+        agentRecords: creationRecords("agent"), imageRecords: creationRecords("image"),
+        audioRecords: creationRecords("audio"), videoRecords: creationRecords("video"),
         chats: {
             ...inactive,
             syncRecords: records,

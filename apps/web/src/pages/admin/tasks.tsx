@@ -255,7 +255,7 @@ function TaskDetail({ id }: { id: string }) {
                 {Object.entries({
                     账号: data.username, 类型: types[data.kind], 模型: data.model, 调用方式: data.scriptId,
                     状态: states[data.status], 任务ID: data.id, 提交时间: date(data.createdAt),
-                    结束时间: data.endedAt ? date(data.endedAt) : "尚未结束", 画布ID: data.projectId, 请求ID: data.requestId,
+                    结束时间: data.endedAt ? date(data.endedAt) : "尚未结束", 画布ID: data.projectId ?? "独立创作", 请求ID: data.requestId,
                 }).map(([label, value]) => <div key={label} className="grid grid-cols-[5rem_1fr] gap-2">
                     <dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd>
                 </div>)}

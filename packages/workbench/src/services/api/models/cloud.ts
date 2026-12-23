@@ -28,7 +28,7 @@ export function createCloudModels(projectId: string, request: Request, revision:
         const { channelWrites } = await import("@workbench/stores/use-config-store");
         await channelWrites.flush();
         signal?.throwIfAborted();
-        const response = await request(path, { ...body, projectId, revision: revision() }, signal);
+        const response = await request(path, { ...body, projectId: projectId || null, revision: revision() }, signal);
         if (!response.ok) {
             const result = await response.json().catch(() => null);
             throw new ModelExecutionError("MODEL_FAILED", result?.error ?? `请求失败（HTTP ${response.status}）`);
@@ -66,7 +66,7 @@ export function createCloudModels(projectId: string, request: Request, revision:
         },
     };
     async function enqueue(kind: string, { groupId,model,scriptId }: ModelCall, input: object, options?: ModelRequestOptions) {
-        if (!options?.taskId || options.target?.page !== "canvas") throw new ModelExecutionError("MODEL_TASK_CONFLICT");
+        if (!options?.taskId || !options.target || (projectId ? options.target.page !== "canvas" : options.target.page !== kind)) throw new ModelExecutionError("MODEL_TASK_CONFLICT");
         const { taskId,target,signal } = options;
         await options.beforeSubmit?.();
         signal?.throwIfAborted();

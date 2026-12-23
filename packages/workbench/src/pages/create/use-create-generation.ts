@@ -103,7 +103,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
         submittingRecords.add(log.id);
         try {
             try {
-                await storage.imageRecords.setItem(log.id, serializeLog(log));
+                if (submit) await storage.imageRecords.setItem(log.id, serializeLog(log));
                 notifyCreateSessionsChanged();
                 onStarted?.();
             } catch {
@@ -128,7 +128,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                 } catch (error) {
                     if (log.tasks && signal.aborted) return;
                     const text = error instanceof ModelExecutionError ? error.message : "图片生成未完成，请检查生成设置后重试。";
-                    if (log.tasks && error instanceof ModelExecutionError && error.code === "MODEL_UNAVAILABLE") {
+                    if (log.tasks && error instanceof ModelExecutionError && ["MODEL_UNAVAILABLE", "MODEL_TASK_PAUSED"].includes(error.code)) {
                         records.update(log.id, (current) => current.kind === "image" ? applyImageOutcome(current, slot.id, { error: text }, current.durationMs) : current);
                         return;
                     }
@@ -314,17 +314,29 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
         }
         if (generating.current) return;
         const log = buildAudioLog(options.prompt, model, activeConfig, options.sessionId);
+        if (storage.kind === "cloud") log.taskId = log.id;
         options.onLog?.(log);
         generating.current = true;
+        try {
+            await runAudioLog(log, activeConfig, options.onStarted);
+        } finally { generating.current = false; }
+    }
+
+    async function runAudioLog(log: AudioLog, activeConfig?: AiConfig, onStarted?: () => void) {
         startSession(log.sessionId || "");
         records.upsert(log);
         submittingRecords.add(log.id);
         const signal = pageSignal.current.signal;
         try {
-            await storage.audioRecords.setItem(log.id, serializeLog(log));
-            notifyCreateSessionsChanged();
-            options.onStarted?.();
-            const result = await requestAudioGeneration({ ...activeConfig, model }, options.prompt, { signal });
+            const target = { page: "audio" as const, recordId: log.id };
+            if (activeConfig) {
+                await storage.audioRecords.setItem(log.id, serializeLog(log));
+                notifyCreateSessionsChanged();
+                onStarted?.();
+            }
+            const result = activeConfig
+                ? await requestAudioGeneration({ ...activeConfig, model: log.model }, log.prompt, log.taskId ? { signal, taskId: log.taskId, target } : { signal })
+                : modelAssetUrl((await models.tasks!.wait(log.taskId!, { signal, target })).result as ModelAsset);
             const audio = await prepareAudioResult(log.generationId, result);
             await saveAudioChange(log.id, log.generationId, Date.now() - log.createdAt, { status: "success", audio });
             await syncLog(log);
@@ -336,6 +348,10 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             if (!signal.aborted) toast.success("音频已生成", workbenchMessageOptions.success);
         } catch (error) {
             if (signal.aborted) return;
+            if (log.taskId && error instanceof ModelExecutionError && ["MODEL_UNAVAILABLE", "MODEL_TASK_PAUSED"].includes(error.code)) {
+                toast.error(error.message, workbenchMessageOptions.error);
+                return;
+            }
             const detail = error instanceof ModelExecutionError ? error.message : "音频生成未完成，请检查生成设置后重试。";
             try {
                 await saveAudioChange(log.id, log.generationId, Date.now() - log.createdAt, { status: "failed", error: detail });
@@ -345,7 +361,6 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             }
             toast.error(detail, workbenchMessageOptions.error);
         } finally {
-            generating.current = false;
             submittingRecords.delete(log.id);
             finishSession(log.sessionId || "");
         }
@@ -358,7 +373,10 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             void runImageLog(log, undefined);
             return;
         }
-        if (log.kind === "audio") return;
+        if (log.kind === "audio") {
+            if (log.taskId && models.tasks) void runAudioLog(log);
+            return;
+        }
         if (!(log.taskId && models.tasks || log.task)) return;
         void pollVideoLog(log);
     }

@@ -29,7 +29,7 @@ async function listHistory(req:Request,res:Response,mediaOnly:boolean) {
             (SELECT r.state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1)) ORDER BY o.ordinal)
             FROM canvas.task_outputs o LEFT JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
             WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
-        FROM canvas.generation_tasks t JOIN canvas.projects p ON p.user_id=t.user_id AND p.project_id=t.project_id
+        FROM canvas.generation_tasks t LEFT JOIN canvas.projects p ON p.user_id=t.user_id AND p.project_id=t.project_id
         LEFT JOIN canvas.media_jobs j ON j.task_id=t.id AND j.user_id=t.user_id
         WHERE t.user_id=$1 AND ($2::uuid IS NULL OR (t.created_at,t.id) <
             (SELECT created_at,id FROM canvas.generation_tasks WHERE user_id=$1 AND id=$2))
