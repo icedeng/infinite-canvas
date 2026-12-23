@@ -266,7 +266,7 @@ function Wayvia() {
         {appearanceError && <p role="alert" className="px-5 py-2 text-sm text-destructive">{appearanceError}</p>}
         {site?.loginNote && (activation || account === null) && <p className="break-words px-5 pt-5 text-center text-sm">{site.loginNote}</p>}
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
-        {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />
+        {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} registration={site?.registration} />
             : !account ? <p role="status" className="m-auto">正在确认登录状态…</p>
             : Channels ? <Channels />
             : Works ? <><Works readOnly={site?.mode==="readonly"} error={pluginError} />

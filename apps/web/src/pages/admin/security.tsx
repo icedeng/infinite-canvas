@@ -1,11 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
-import { securitySettings,type SecurityPolicy } from "@infinite-canvas/shared/wayvia";
+import { securitySettings,type RegistrationMode,type SecurityPolicy } from "@infinite-canvas/shared/wayvia";
 import { canvasApi,errorMessage } from "@/lib/canvas-api";
+import { RegistrationCodes } from "./security/registration-codes";
 
 const path = "/admin/security";
 const fields = { session:"登录会话",invite:"邀请链接",reset:"重置链接" };
+const modes: Record<RegistrationMode, [string, string]> = {
+    closed: ["不开放注册", "隐藏自助注册入口。"],
+    code: ["邀请码注册", "凭有效邀请码注册后即可登录。"],
+    approval: ["审批注册", "用户提交申请，管理员通过后才能登录。"],
+};
 export function SecurityPage() {
     const [policy,setPolicy] = useState<SecurityPolicy>();
     const [busy,setBusy] = useState(false);
@@ -19,6 +25,7 @@ export function SecurityPage() {
         const data = new FormData(event.currentTarget);
         const number = (key:string) => data.get(key) ? Number(data.get(key)) : undefined;
         const settings = securitySettings.safeParse({
+            registration:data.get("registration"),
             invite:number("invite"),reset:number("reset"),session:number("session"),
             protection:data.has("enabled") ? { attempts:number("attempts"),window:number("window") } : undefined,
         });
@@ -32,6 +39,17 @@ export function SecurityPage() {
     return <main className="mx-auto w-full max-w-4xl px-5 py-8 sm:px-10 sm:py-12">
         <h1 className="text-2xl font-semibold">账号安全</h1>
         {policy && <form className="mt-6 space-y-6 text-sm" onSubmit={save}>
+            <fieldset id="registration" className="grid gap-4 border-t pt-5 sm:grid-cols-3">
+                <legend className="pr-3 text-lg font-semibold">自助注册</legend>
+                {Object.entries(modes).map(([key, [label, detail]]) => <label key={key} className="flex cursor-pointer items-start gap-2">
+                    <input className="mt-1 accent-primary" type="radio" name="registration" value={key} defaultChecked={(policy.settings.registration ?? "closed") === key} />
+                    <span className="grid gap-1 font-medium">{label}<span className="font-normal leading-5 text-muted-foreground">{detail}</span></span>
+                </label>)}
+                <p className="leading-6 sm:col-span-3">确认更新后生效。切换方式保留已有账号、待审批申请和邀请码。管理员仍可单独发送激活链接。<br />
+                    <a className="underline underline-offset-4" href="#codes">管理邀请码</a>
+                    <a className="ml-4 underline underline-offset-4" href="/admin/users?status=reviewing">查看待审批申请</a>
+                </p>
+            </fieldset>
             <fieldset className="grid gap-4 border-t pt-5 sm:grid-cols-3">
                 <legend className="pr-3 text-lg font-semibold">有效期（秒）</legend>
                 {(Object.keys(fields) as (keyof typeof fields)[]).map(key => <label className="grid gap-2" key={key}>
@@ -54,5 +72,6 @@ export function SecurityPage() {
             </div>
         </form>}
         {error && <p role="alert" className="mt-5 text-destructive">{error}</p>}
+        {policy && <RegistrationCodes enabled={policy.settings.registration === "code"} />}
     </main>;
 }
