@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { lookup } from "node:dns";
+import { Agent } from "node:https";
+import type { LookupFunction } from "node:net";
+import ipaddr from "ipaddr.js";
+import { isPublicMediaUrl } from "@infinite-canvas/model-runtime/object-storage";
 import { seal, unseal } from "./vault.js";
 import { S3Client, GetObjectCommand, PutObjectCommand, CopyObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -19,15 +24,34 @@ const settings = z.object({
 }).parse(process.env);
 export const uploadSeconds = settings.CANVAS_UPLOAD_SECONDS;
 const origins = settings.CANVAS_S3_ORIGINS.split(",").map(value => value.trim());
+const managed = settings.CANVAS_S3_ORIGINS === "admin-https";
+
+function allowedOrigin(value: string) {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    if (value !== url.origin) return false;
+    if (managed) return url.protocol === "https:" && isPublicMediaUrl(value) && /^[a-z0-9.-]+$/.test(url.hostname)
+        && !ipaddr.isValid(url.hostname) && !url.hostname.endsWith(".");
+    return origins.includes(value) && (url.protocol === "https:" ||
+        (config.CANVAS_ORIGIN.startsWith("http:") && url.protocol === "http:" && url.hostname === "127.0.0.1"));
+}
+
+// 每次建立连接时校验实际目标，包括虚拟主机式寻址拼入的桶名。
+const publicLookup: LookupFunction = (host, options, done) => {
+    lookup(host, { ...options, all: true }, (error, addresses) => {
+        if (error) return done(error, "");
+        if (!addresses.length || addresses.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
+            return done(new Error("存储服务地址需解析至公网"), "");
+        }
+        if (options.all) return done(null, addresses);
+        done(null, addresses[0].address, addresses[0].family);
+    });
+};
 const required = z.string().trim().min(1);
 const credentials = z.object({ accessKeyId: required, secretAccessKey: required });
 export const profileInput = z.object({
     name: required,
-    endpoint: required.refine(value => {
-        if (!URL.canParse(value) || !origins.includes(value)) return false;
-        const url = new URL(value);
-        return value === url.origin && (url.protocol === "https:" || (config.CANVAS_ORIGIN.startsWith("http:") && url.protocol === "http:" && url.hostname === "127.0.0.1"));
-    }, "存储地址需使用部署允许的 HTTPS 源，末尾不加斜杠"),
+    endpoint: required.refine(allowedOrigin, "存储地址需使用部署允许的 HTTPS 源，末尾不加斜杠"),
     region: required.regex(/^[a-z0-9-]+$/i),
     bucket: required.regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/),
     prefix: required.regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/),
@@ -56,8 +80,9 @@ export async function profile(id: string,client:Pick<typeof db,"query">=db) {
 }
 
 export function storage(p: StoredProfile) {
-    if (!origins.includes(p.endpoint)) throw new ApiError(409, "存储地址不在部署允许范围内");
+    if (!allowedOrigin(p.endpoint)) throw new ApiError(409, "存储地址不在部署允许范围内");
     const client = new S3Client({ endpoint: p.endpoint, region: p.region, forcePathStyle: p.pathStyle,
+        requestHandler: managed ? { httpsAgent: new Agent({ keepAlive: true, lookup: publicLookup }) } : undefined,
         credentials: readCredentials(p), requestChecksumCalculation: "WHEN_REQUIRED" });
     const object = (Key: string) => ({ Bucket: p.bucket, Key });
     return {

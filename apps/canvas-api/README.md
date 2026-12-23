@@ -91,7 +91,7 @@ pnpm --filter @infinite-canvas/canvas-api start
 
 | 变量 | 含义 |
 | --- | --- |
-| `CANVAS_S3_ORIGINS` | 逗号分隔的 S3 API 源，使用 HTTPS，末尾无斜杠。本机 HTTP 开发可指定回环地址 `http://127.0.0.1:端口`。保留历史桶的源 |
+| `CANVAS_S3_ORIGINS` | 可单独填 `admin-https`，允许管理员在后台设置公网 HTTPS 域名，服务端建立连接时校验解析地址。也可填逗号分隔的固定 HTTPS 源，末尾无斜杠，保留历史桶的源。本机 HTTP 开发可指定回环地址 `http://127.0.0.1:端口` |
 | `CANVAS_UPLOAD_SECONDS`、`CANVAS_READ_SECONDS` | PUT 和 GET 签名的有效秒数，显式设置正整数。过期后需重新申请，签发的地址有效期内可以重复使用 |
 | `CANVAS_MAX_UPLOAD_BYTES` | 单文件允许字节数，显式设置正整数。超出时拒绝签发。当前只支持单次 PUT 和条件复制，按供应商两项能力中较小者设置 |
 
