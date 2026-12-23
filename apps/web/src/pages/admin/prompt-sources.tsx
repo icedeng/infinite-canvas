@@ -57,6 +57,7 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
             <label className={field}>排序<Input name="order" required type="number" defaultValue={source.order} /></label>
         </div>
         {format === "chat" && <p className="text-muted-foreground">预览读取第一页。同步时按所选类型读取全部公开分页，不同类型可分别建来源。</p>}
+        {format === "videoHub" && <p className="text-muted-foreground">填写 GitHub 的公开分片目录 API 地址。预览读取首个含正文的分片，同步读取全部分片。</p>}
         {format === "evolink" && <p className="text-muted-foreground">填写以 / 结尾的 cases/ 原始文件目录，读取七类中文案例。</p>}
         <label className={field}>授权协议与使用说明<Input required name="license" defaultValue={source.license} /></label>
         <fieldset className="flex flex-wrap gap-3"><legend className="mb-2">可见用户组（不选则全部可见）</legend>
@@ -67,7 +68,7 @@ function SourceForm({ entry, groups, onSave }: { entry: SourceEntry; groups: Sou
         <label className={field}>管理员密码<Input type="password" autoComplete="current-password" required name="password" /></label>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {preview && <div className="rounded-md bg-muted p-3">
-            <strong>解析成功，{format === "chat" ? "首页" : "共"} {preview.count} 条</strong><p className="mt-2 font-medium">{preview.sample.title}</p>
+            <strong>解析成功，{format === "chat" ? "首页" : format === "videoHub" ? "样例分片" : "共"} {preview.count} 条</strong><p className="mt-2 font-medium">{preview.sample.title}</p>
             <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words">{preview.sample.prompt}</p>
         </div>}
         <div className="flex justify-end gap-2"><Button disabled={busy} variant="outline" type="submit" formNoValidate value="preview">测试连接并预览</Button>
@@ -101,7 +102,7 @@ export function PromptSourcesPage() {
     return <main className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
             <div><h1 className="text-2xl font-semibold">提示词来源</h1>
-                <p className="mt-2 text-sm text-muted-foreground">平台提供公共目录，成员可在工作台设置中调整订阅。私人来源仅本人可见。</p></div>
+                <p className="mt-2 text-sm text-muted-foreground">同步会更新平台提示词库。停用来源仅管理员可见，启用后成员可在工作台设置中调整订阅。</p></div>
             <Button onClick={() => setEditing(empty)} disabled={!data}><Plus />新增来源</Button>
         </header>
         {error && <p role="alert" className="text-destructive">{error} <Button variant="outline" onClick={reload}>重新加载</Button></p>}
@@ -117,8 +118,11 @@ export function PromptSourcesPage() {
                     <td className="pr-4 tabular-nums">{entry.status?.count ?? 0} 条
                         <div className="mt-1 text-xs text-muted-foreground">{entry.status?.lastError ? <span className="text-destructive" title={entry.status.lastError}>同步失败</span>
                             : entry.status?.lastSuccessAt ? new Date(entry.status.lastSuccessAt).toLocaleString() : "未同步"}</div></td>
-                    <td className="pr-4">{source.groups.length ? `${source.groups.length} 个组` : "全体成员"}</td>
-                    <td className="pr-4">{!source.enabled ? "已停用" : source.subscribed ? "默认订阅" : "可选订阅"}</td>
+                    <td className="pr-4">{!source.enabled ? "仅管理员" : source.groups.length ? `${source.groups.length} 个组` : "全体成员"}</td>
+                    <td className="pr-4">{!source.enabled ? "已停用" : source.subscribed ? "默认订阅" : "可选订阅"}
+                        <div className="mt-1 max-w-48 whitespace-normal text-xs text-muted-foreground">{!source.enabled
+                            ? source.license.startsWith("待核对") ? source.license : "保留已同步内容，仅管理员可见"
+                            : source.interval ? `每 ${source.interval} 分钟同步` : "手动同步"}</div></td>
                     <td className="text-right">
                         <Button asChild variant="ghost" size="sm"><a href={`/admin/prompts?source=${source.id}`}>查看内容</a></Button>
                         <Button variant="ghost" size="sm" disabled={!!syncing} onClick={() => void synchronize(entry)}>

@@ -22,7 +22,7 @@ description: 内置来源、Wayvia 平台目录与个人订阅
 
 ## Wayvia 平台来源
 
-在「系统管理 → 工作台与站点 → 提示词来源」管理全站目录。七个标准来源默认开启。下面六个原始来源默认关闭，管理员可先测试连接、预览样例，核对原作者、许可证与示例图分发权限，再同步并按用户组启用。配置保存时需要管理员密码，手动同步允许在停用状态下预先核对内容。启用来源不会自动授予新许可。
+在「系统管理 → 工作台与站点 → 提示词来源」管理全站目录。七个标准来源默认每 30 分钟同步。扩展来源默认每天同步并订阅，OpenNana 公开合集的分发授权待核对，默认停用并设为手动同步。升级时保留现有配置和成员的订阅偏好。配置保存时需要管理员密码，手动同步允许在停用状态下预先核对内容。启用来源不会自动授予新许可。
 
 | 预设 | 读取内容 |
 | --- | --- |
@@ -31,7 +31,12 @@ description: 内置来源、Wayvia 平台目录与个人订阅
 | EvoLink | `cases/` 目录的七类中文 Markdown，按案例读取，跳过缺少正文的条目 |
 | AndyImage | GPT Image 2 原创模板，不安装或运行关联工具 |
 | OpenNana | 关联仓库公开的 `data/prompts.json`，首条文本用于插入，其余版本放在详情预览，不读取付费图库 |
-| prompts.chat | API 按图片、视频、音频、文本、结构化类型分页。预览只读第一页，同步读取该类型全部页面。不同类型分别配置来源 |
+| prompts.chat | API 按图片、视频、音频、文本、结构化类型分页。预览只读第一页，同步读取该类型全部页面。五种类型各有独立来源 |
+| [ImgEdify](https://github.com/ImgEdify/awesome-nano-banana-pro-prompts)、[MeiGen](https://github.com/jau123/nanobanana-trending-prompts)、[ImagePromptHub](https://github.com/Sxuan-Coder/ImagePromptHub) | 社区图片 JSON，保留分类、来源及可用的示例图链接 |
+| [ClawLabs](https://github.com/ClawLabsAI/awesome-verified-text-to-image-prompts) | 参数化生图模板，保留原占位符 |
+| YouMind [Nano Banana Pro](https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts) 与 [Seedance](https://github.com/YouMind-OpenLab/awesome-seedance-2-prompts) | 中文 README 中公开的图片、视频案例 |
+| [LearnPrompt](https://github.com/LearnPrompt/awesome-seedance) 与 [ZeroLu](https://github.com/ZeroLu/awesome-seedance) | 视频案例 JSON 和中文 Markdown 中的提示词 |
+| [天机分镜库](https://github.com/fatedawn/ai-video-prompt-hub) | 从 GitHub 目录读取全部 JSONL 分片，仅收录有正文的条目，保留逐条出处及许可 |
 
 新增自建来源时选择「标准 JSON」，填写公开 HTTPS 地址。数据为数组，每项包含 `title` 与 `prompt`，建议提供稳定的 `id`、`tags`、`author`、`sourceUrl`、`coverUrl` 和 `referenceImageUrls`。示例图使用原站链接。一次同步成功后，已从上游移除的条目退出展示。读取失败或未解析到有效内容时保留旧库。
 
