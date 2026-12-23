@@ -24,6 +24,7 @@ canvas.wayvia.dev {
 
 	@static path /assets/* /icons/* /agents/* /sponsors/* /branding/* /config.js /logo.svg /favicon.ico
 	handle @static {
+		header /config.js Cache-Control "private, no-store"
 		encode zstd gzip
 		file_server
 	}
