@@ -13,6 +13,7 @@ preferences.get("/", async (req, res) => {
 });
 preferences.post("/", async (req, res) => {
     const patch = z.union([
+        z.object({ appearance: cloudPreferences.shape.appearance.unwrap() }).strict(),
         z.object({ generation: cloudPreferences.shape.generation.unwrap().strict() }).strict(),
         z.object({ prompts: cloudPreferences.shape.prompts.unwrap() }).strict(),
     ]).parse(req.body);

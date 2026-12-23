@@ -55,6 +55,11 @@ export type ChannelCatalog = {
 // 生成偏好与渠道凭据分开。仅持久化可在工作台编辑的非凭据字段。
 const promptUrl = z.string().url().regex(/^https?:\/\//i);
 export const cloudPreferences = z.object({
+    appearance: z.object({
+        mode: z.enum(["system", "light", "dark"]),
+        theme: z.string().min(1).nullable(),
+        layout: z.string().min(1).nullable(),
+    }).strict().optional(),
     generation: z.object({
         audioVoice: z.string(), audioFormat: z.string(), audioSpeed: z.string(), audioInstructions: z.string(),
         videoSize: z.string(), videoSeconds: z.string(), vquality: z.string(), videoGenerateAudio: z.string(),

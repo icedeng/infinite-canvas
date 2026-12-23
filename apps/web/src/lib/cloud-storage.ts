@@ -1,6 +1,6 @@
 import type { StorageAdapter, StorageCollection, WorkSyncRecord } from "@infinite-canvas/shared/storage";
 import { assertArchiveInstall } from "@infinite-canvas/shared/work-archive";
-import type { CloudPreferences, CloudProject } from "@infinite-canvas/shared/wayvia";
+import type { CloudProject } from "@infinite-canvas/shared/wayvia";
 import { StorageError, storedChatSyncRecord, type ChatSyncRecord } from "@infinite-canvas/shared/storage-data";
 import { assetLibraryKey } from "@infinite-canvas/shared/sync-records";
 import { pluginSyncStorageKey, pluginSyncStoragePrefix } from "@infinite-canvas/shared/sync-data";
@@ -70,24 +70,14 @@ function creationRecords(kind: "agent" | "image" | "audio" | "video"): StorageCo
     };
 }
 
-export function cloudStorage(userId: string, initialProjectId: string, report: (message: string) => void, initial: CloudPreferences = {}): StorageAdapter {
-    let pending: Promise<void> | undefined;
+export function cloudStorage(userId: string, initialProjectId: string, report: (message: string) => void, accountPreferences?: StorageAdapter["accountPreferences"]): StorageAdapter {
     const revisions = new Map<string, number>();
     const preferencesKey = (key: string) => `wayvia:view:${userId}:${key}`;
     const records = () => !initialProjectId ? Promise.resolve([]) : canvasApi<ChatSyncRecord[]>(`/chats?project=${encodeURIComponent(initialProjectId)}`);
     const works = () => canvasApi<WorkSyncRecord[]>("/works");
     return {
         kind: "cloud",
-        accountPreferences: {
-            accountId: userId, initial,
-            get saving() { return !!pending; },
-            save(patch) {
-                const request = (pending ?? Promise.resolve()).catch(() => undefined).then(() => canvasApi<void>("/preferences", patch));
-                pending = request;
-                return request.finally(() => { if (pending === request) pending = undefined; });
-            },
-            async flush() { while (pending) await pending; },
-        },
+        accountPreferences,
         projects: {
             ...inactive,
             initialProjectId,

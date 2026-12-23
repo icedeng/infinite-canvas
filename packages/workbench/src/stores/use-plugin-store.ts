@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { PluginPanel } from "@infinite-canvas/plugin-sdk";
 import type { RegisteredContribution, ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { PluginScope } from "@infinite-canvas/plugin-sdk/scope";
@@ -55,5 +55,8 @@ export const usePluginStore = create<{
     },
 }), {
     name: "infinite-canvas:plugin-selection",
+    storage: createJSONStorage(() => import.meta.env?.MODE === "wayvia" ? {
+        getItem: () => null, setItem: () => undefined, removeItem: () => undefined,
+    } : localStorage),
     partialize: ({ layoutSelection }) => ({ layoutSelection }),
 }));

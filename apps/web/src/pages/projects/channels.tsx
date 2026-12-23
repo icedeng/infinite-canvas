@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { storage } from "@workbench/services/storage/runtime";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
 import { AppConfigModal } from "@infinite-canvas/workbench/components/layout/app-config-modal";
@@ -10,7 +9,7 @@ export function ChannelSettings() {
     useEffect(() => {
         open();
         function protect(event: BeforeUnloadEvent) {
-            if (storage.accountPreferences?.saving || channelWrites.saving) {
+            if (channelWrites.saving) {
                 event.preventDefault();
                 event.returnValue = "";
             }

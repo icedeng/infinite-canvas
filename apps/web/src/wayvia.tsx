@@ -1,6 +1,7 @@
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { toast } from "sonner";
 import {
     Activity, Bell, Blocks, ChartColumn, ChevronDown, Database, FolderOpen, LayoutDashboard, ListChecks,
     LogOut, Moon, Network, PanelsTopLeft, Plug, ScrollText, Settings2, ShieldCheck, SlidersHorizontal,
@@ -8,9 +9,11 @@ import {
 } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
-import { cloudPreferences, siteLinks, type SiteStatus, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import { siteLinks, type SiteStatus, type WayviaAccount } from "@infinite-canvas/shared/wayvia";
+import type { StorageAdapter } from "@infinite-canvas/shared/storage";
 import "@infinite-canvas/workbench/styles/app.css";
 import { bindAccount, CanvasApiError, canvasApi, canvasRequest, errorMessage } from "@/lib/canvas-api";
+import { bindAppearance, loadAccountPreferences } from "@/lib/cloud-preferences";
 import { AccountForm } from "@/pages/auth";
 import { StoragePage } from "@/pages/admin/storage";
 import { UsersPage } from "@/pages/admin/users";
@@ -38,6 +41,7 @@ const adminPage = location.pathname === "/admin" || location.pathname.startsWith
 const projectId = location.pathname.match(/^\/canvas\/([a-zA-Z0-9_-]+)\/?$/)?.[1];
 const workPage = location.pathname==="/works";
 const workspace = !adminPage && !["/activate", "/channels", "/works", "/history", "/notices", "/usage"].includes(location.pathname);
+const usesWorkbench = workspace || workPage || location.pathname === "/channels";
 const sections = [
     ["总览与统计", [["overview","概览与用量",LayoutDashboard],["reports","趋势与汇总",ChartColumn]]],
     ["账号与权限", [["users","用户与邀请",Users],["security","账号安全",ShieldCheck],["quotas","分组与配额",SlidersHorizontal]]],
@@ -112,6 +116,8 @@ function Wayvia() {
     const [Channels,setChannels] = useState<typeof ChannelSettings>();
     const [Works,setWorks] = useState<typeof WorkEditor>();
     const [storageError, setStorageError] = useState("");
+    const [appearanceError, setAppearanceError] = useState("");
+    const accountPreferences = useRef<StorageAdapter["accountPreferences"]>(undefined);
     const [pluginError,setPluginError] = useState("");
     const [site,setSite] = useState<SiteStatus>();
     useEffect(() => {
@@ -143,15 +149,27 @@ function Wayvia() {
     },[account]);
     useEffect(() => {
         if (activation) return;
+        let unbind: (() => void) | undefined;
+        function protect(event: BeforeUnloadEvent) {
+            if (!accountPreferences.current?.saving) return;
+            event.preventDefault();
+            event.returnValue = "";
+        }
+        window.addEventListener("beforeunload", protect);
         void canvasApi<WayviaAccount>("/auth/me").then(async user => {
             bindAccount(user.id);
-            if (workspace || workPage || location.pathname === "/channels") {
+            const preferences = await loadAccountPreferences(user.id);
+            accountPreferences.current = preferences;
+            unbind = bindAppearance(preferences, message => {
+                if (!usesWorkbench || workPage) setAppearanceError(message);
+                else if (message) toast.error(message);
+            });
+            if (usesWorkbench) {
                 const { startCloud } = await import("@infinite-canvas/workbench/startup/cloud");
                 const { cloudStorage } = await import("@/lib/cloud-storage");
                 const { cloudChannels, channelRevision } = await import("@/lib/cloud-channels");
                 const { createCloudModels } = await import("@infinite-canvas/workbench/services/api/models/cloud");
                 const plugins = workspace || workPage ? (await import("@/lib/cloud-plugins")).cloudPlugins : undefined;
-                const preferences = cloudPreferences.parse(await canvasApi("/preferences"));
                 await startCloud(cloudStorage(user.id, projectId ?? "", setStorageError, preferences), cloudChannels, createCloudModels(projectId ?? "", canvasRequest, channelRevision), plugins);
                 if (plugins) {
                     const { refreshPlugins } = await import("@workbench/lib/plugins/manager");
@@ -170,9 +188,15 @@ function Wayvia() {
             }
             setAccount(user);
         }).catch(reason => {
+            unbind?.();
+            accountPreferences.current = undefined;
             if (reason instanceof CanvasApiError && reason.status === 401) setAccount(null);
             else setError(errorMessage(reason));
         });
+        return () => {
+            unbind?.();
+            window.removeEventListener("beforeunload", protect);
+        };
     }, []);
     useEffect(() => {
         const recover = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
@@ -187,7 +211,9 @@ function Wayvia() {
     async function exit() {
         setExiting(true);
         try {
+            await accountPreferences.current?.flush();
             await canvasApi("/auth/logout", {});
+            useThemeStore.persist?.clearStorage();
             location.replace("/");
         } catch (reason) { setError(errorMessage(reason)); setExiting(false); }
     }
@@ -229,7 +255,7 @@ function Wayvia() {
                 {account && <Button variant="ghost" asChild><a href="/">工作台</a></Button>}
                 {account?.admin && !adminPage && <Button variant="ghost" asChild><a href="/admin/overview">系统管理</a></Button>}
                 {account && !adminPage && account.duty!=="member" && <Button variant="ghost" asChild><a href="/admin/duty">{account.duty==="ops" ? "故障记录" : "审核任务"}</a></Button>}
-                <Button variant="ghost" size="icon" onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
+                <Button variant="ghost" size="icon" disabled={exiting || (!activation && account === undefined)} onClick={changeTheme} aria-label={dark ? "使用浅色主题" : "使用深色主题"}>{dark ? <Sun /> : <Moon />}</Button>
                 {account && <>
                     <Button variant="ghost" asChild><a href="/notices" aria-label={`站内通知，${site?.unread ?? 0} 条未读`}><Bell />{site?.unread || null}</a></Button>
                     <span className="mx-2 hidden truncate sm:inline">{account.username}</span><Button variant="ghost" aria-label="退出" disabled={exiting} onClick={exit}><LogOut /><span className="hidden sm:inline">退出</span></Button>
@@ -237,6 +263,7 @@ function Wayvia() {
             </div>
         </header>
         <SiteNotice status={site} />
+        {appearanceError && <p role="alert" className="px-5 py-2 text-sm text-destructive">{appearanceError}</p>}
         {site?.loginNote && (activation || account === null) && <p className="break-words px-5 pt-5 text-center text-sm">{site.loginNote}</p>}
         {error && <div role="alert" className="m-auto text-center">{error} <Button variant="outline" onClick={() => location.reload()}>重新加载</Button></div>}
         {!error && (activation || account === null ? <AccountForm activation={activation} token={linkToken} />

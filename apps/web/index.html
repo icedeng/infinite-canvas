@@ -9,7 +9,8 @@
         <script>
             var t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
             try {
-                var s = JSON.parse(localStorage.getItem("infinite-canvas-v1:theme_store") || "{}");
+                var key = "%MODE%" === "wayvia" ? "wayvia:color-mode" : "infinite-canvas-v1:theme_store";
+                var s = JSON.parse(localStorage.getItem(key) || "{}");
                 var mode = s.version === 1 && s.state?.baseTheme;
                 if (mode === "light" || mode === "dark") t = mode;
             } catch (e) {}
