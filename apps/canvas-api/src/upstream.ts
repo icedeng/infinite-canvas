@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { request } from "node:https";
-import type { IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import ipaddr from "ipaddr.js";
 import { isPublicMediaUrl } from "@infinite-canvas/model-runtime/object-storage";
@@ -10,31 +10,23 @@ import { ApiError } from "./session.js";
 
 export type ModelGateway = { base: string; key: string; platform: boolean };
 
-const fakeIpRange = ipaddr.IPv4.parseCIDR("198.18.0.0/15");
-function allowedAddress(address: string, platform: boolean) {
-    const ip = ipaddr.process(address);
-    const range = ip.range();
-    return range === "unicast" || (platform && (range === "private" || range === "uniqueLocal"
-        || (ip.kind() === "ipv4" && ip.match(fakeIpRange))));
-}
-
 export function modelBase(value: string, platform = false) {
     const invalid = new ApiError(400, platform
-        ? "平台渠道需使用 HTTPS 网关地址，不能包含凭据、查询参数或片段"
+        ? "平台渠道需使用 HTTP 或 HTTPS 网关地址，不能包含凭据、查询参数或片段"
         : "渠道需使用公网 HTTPS 地址，不能包含凭据、查询参数或非标准端口");
     if (!URL.canParse(value)) throw invalid;
     const url = new URL(value);
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || host.endsWith(".")) throw invalid;
-    if (!platform && (url.port || !isPublicMediaUrl(value))) throw invalid;
-    if (ipaddr.isValid(host) ? !platform || !allowedAddress(host, platform) : !/^[a-z0-9.-]+$/.test(host)) throw invalid;
+    if (url.protocol !== "https:" && !(platform && url.protocol === "http:")) throw invalid;
+    if (url.username || url.password || url.search || url.hash || url.hostname.endsWith(".")) throw invalid;
+    if (!platform && (url.port || !isPublicMediaUrl(value) || ipaddr.isValid(url.hostname)
+        || !/^[a-z0-9.-]+$/.test(url.hostname))) throw invalid;
     return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
 export function isModelHost(host: string) {
     try {
         const base = `https://${host}`;
-        return modelBase(base, true) === base && new URL(base).hostname === host;
+        return !host.includes("*") && modelBase(base, true) === base && new URL(base).hostname === host;
     } catch { return false; }
 }
 
@@ -58,7 +50,7 @@ export function operationSignal(seconds: number | undefined, disconnect: AbortSi
     return AbortSignal.any([disconnect, AbortSignal.timeout(seconds * 1000)]);
 }
 
-// 固定实际连接的地址，同时保留原域名用于 TLS 证书校验。禁止继承代理或跟随跳转。
+// 平台网关由管理员指定。个人渠道和外部结果只连接已校验的公网地址，所有请求均不跟随跳转。
 export async function upstream(url: URL, gateway: ModelGateway | null, signal: AbortSignal, body?: object, gemini = false) {
     if (!gateway) {
         if (body || url.username || url.password || url.hash) throw new ApiError(400, "结果地址无效");
@@ -70,18 +62,24 @@ export async function upstream(url: URL, gateway: ModelGateway | null, signal: A
     }
     signal.throwIfAborted();
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = await Promise.race([
-        lookup(host, { all: true }),
-        once(signal, "abort").then(() => { throw signal.reason; }),
-    ]);
-    if (!addresses.length || addresses.some(({ address }) => !allowedAddress(address, gateway?.platform ?? false))) {
-        throw new ApiError(403, gateway?.platform ? "平台网关解析到不可用的特殊地址，请检查 DNS" : "模型服务地址不在允许的公网范围内");
+    let hostname = host;
+    if (!gateway?.platform) {
+        const addresses = await Promise.race([
+            lookup(host, { all: true }),
+            once(signal, "abort").then(() => { throw signal.reason; }),
+        ]);
+        if (!addresses.length || addresses.some(({ address }) => ipaddr.process(address).range() !== "unicast")) {
+            throw new ApiError(403, "模型服务地址不在允许的公网范围内");
+        }
+        hostname = addresses[0].address;
     }
     signal.throwIfAborted();
     const form = body instanceof FormData ? new Response(body) : null;
     const data = form ? Buffer.from(await form.arrayBuffer()) : body ? JSON.stringify(body) : undefined;
+    const request = url.protocol === "http:" ? httpRequest : httpsRequest;
     const req = request({
-        hostname: addresses[0].address, port: url.port || undefined, servername: ipaddr.isValid(host) ? undefined : host, agent: false, signal,
+        hostname, port: url.port || undefined, agent: false, signal,
+        ...(url.protocol === "https:" && !ipaddr.isValid(host) ? { servername: host } : {}),
         path: url.pathname + url.search, method: body ? "POST" : "GET",
         headers: {
             Host: url.host, "Content-Type": form?.headers.get("content-type") ?? "application/json",
