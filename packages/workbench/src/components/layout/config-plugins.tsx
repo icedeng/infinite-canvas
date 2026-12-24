@@ -22,6 +22,42 @@ import { PluginIcon } from "@workbench/components/plugins/plugin-icon";
 import { PluginBoundary, PluginSettingsView } from "@workbench/components/plugins/plugin-contributions";
 import { SpotlightCard } from "@workbench/components/ui/react-bits";
 
+export function CloudPlugins({ signal }: { signal: AbortSignal }) {
+    usePluginStore(state => state.revision);
+    const plugins = usePluginStore(state => state.plugins);
+    const states = usePluginStore(state => state.states);
+    const [active, setActive] = useState("");
+    const tabs = pluginRegistry.getSnapshot(settings).filter(entry => states[entry.pluginId]?.status === "active");
+    const selected = tabs.find(entry => entry.id === active);
+    return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8">
+        <h2 className="mb-4 text-base font-semibold">插件</h2>
+        {selected ? <>
+            <Button variant="ghost" size="sm" className="mb-4" onClick={() => setActive("")}><ArrowLeft />返回插件列表</Button>
+            <Tabs value={active} onValueChange={setActive} className="gap-5">
+                <TabsList variant="line">
+                    {tabs.filter(entry => entry.pluginId === selected.pluginId).map(entry => <TabsTrigger key={entry.id} value={entry.id}>{entry.value.title}</TabsTrigger>)}
+                </TabsList>
+                <TabsContent value={active}><PluginSettingsView key={active} pluginId={selected.pluginId} entryId={active} signal={signal} /></TabsContent>
+            </Tabs>
+        </> : <>
+            <p className="text-sm text-muted-foreground">{plugins.length ? "管理员已为你的账号开放以下插件。画布节点可在底栏扩展菜单中添加。" : "管理员暂未为你的账号开放插件。"}</p>
+            <ul className="mt-4 divide-y">{plugins.map(({ package: pkg, startupSkipped }) => {
+                const { id, name } = pkg.infiniteCanvas;
+                const state = states[id];
+                return <li key={id} className="flex flex-wrap items-center gap-3 py-4">
+                    <div className="min-w-48 flex-1 text-sm">
+                        <h3 className="font-medium">{name}</h3>
+                        <p className="mt-1 text-muted-foreground">{pkg.description}</p>
+                        {state?.error && <p role="alert" className="text-destructive">{pluginErrorMessages[state.error]}</p>}
+                    </div>
+                    {startupSkipped ? "已跳过启动" : state?.status === "starting" ? "正在启动…" : null}
+                    {tabs.filter(entry => entry.pluginId === id).map(entry => <Button key={entry.id} variant="outline" size="sm" onClick={() => setActive(entry.id)}>{entry.value.title}</Button>)}
+                </li>;
+            })}</ul>
+        </>}
+    </div>;
+}
+
 export function ConfigPlugins({ signal }: { signal: AbortSignal }) {
     usePluginStore((state) => state.revision);
     const plugins = usePluginStore((state) => state.plugins);

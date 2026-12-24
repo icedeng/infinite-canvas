@@ -19,7 +19,7 @@ import { ConfigExternalAgent } from "./config-external-agent";
 import { ConfigLocalProxy } from "./config-local-proxy";
 import { ConfigLocalStorage } from "./config-local-storage";
 import { ConfigObjectStorage } from "./config-object-storage";
-import { ConfigPlugins } from "./config-plugins";
+import { CloudPlugins, ConfigPlugins } from "./config-plugins";
 import { ConfigPreferences } from "./config-preferences";
 import { ConfigPromptSources } from "./config-prompt-sources";
 import styles from "./app-config-modal.module.css";
@@ -28,14 +28,14 @@ type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean;
 const appTabs: SettingsTab[] = [
     { id: "builtin:channels", title: "渠道", icon: <SlidersHorizontal className="size-[18px]" />, page: true, Content: ConfigChannels },
     { id: "builtin:external-agent", title: "Agent配置", icon: <Bot className="size-[18px]" />, Content: ConfigExternalAgent },
-    { id: "builtin:plugins", title: "插件", icon: <Puzzle className="size-[18px]" />, page: true, Content: ConfigPlugins },
+    { id: "builtin:plugins", title: "插件", icon: <Puzzle className="size-[18px]" />, page: true, Content: network.kind === "cloud" ? CloudPlugins : ConfigPlugins, hidden: network.kind === "cloud" && location.pathname === "/channels" },
     { id: "builtin:appearance", title: "外观", icon: <Palette className="size-[18px]" />, Content: ConfigAppearance },
     { id: "builtin:local-proxy", title: "本地代理", icon: <Network className="size-[18px]" />, hidden: network.kind !== "browser", Content: ConfigLocalProxy },
     { id: "builtin:object-storage", title: "对象存储", icon: <Server className="size-[18px]" />, Content: ConfigObjectStorage },
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
-].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:preferences", "builtin:appearance", "builtin:prompt-sources"].includes(tab.id)));
+].filter((tab) => !tab.hidden && (network.kind !== "cloud" || ["builtin:channels", "builtin:plugins", "builtin:preferences", "builtin:appearance", "builtin:prompt-sources"].includes(tab.id)));
 
 function AppConfigPanel() {
     const configInputRef = useRef<HTMLInputElement>(null);

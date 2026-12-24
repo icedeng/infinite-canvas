@@ -3,7 +3,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@infinite-canvas/plugin-sdk/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@infinite-canvas/plugin-sdk/ui/tabs";
 import dayjs from "dayjs";
-import { duration, kinds, number, statuses, type CallRecord } from "../lib/statistics";
+import { cloud, duration, kinds, number, statuses, type CallRecord } from "../lib/statistics";
 
 type DetailTab = "request" | "upstream" | "response";
 
@@ -44,6 +44,7 @@ function CallDetail({ record }: { record: CallRecord }) {
             <DetailTerm label="Token">{record.usage?.inputTokens === undefined && record.usage?.outputTokens === undefined ? "—" : `输入 ${record.usage?.inputTokens === undefined ? "—" : number.format(record.usage.inputTokens)} / 输出 ${record.usage?.outputTokens === undefined ? "—" : number.format(record.usage.outputTokens)}`}</DetailTerm>
             {record.errorCode || record.errorMessage ? <DetailTerm label="错误"><span className="api-stats-error-text" title={record.errorMessage}>{record.errorMessage || "—"}{record.errorCode ? `（${record.errorCode}）` : ""}</span></DetailTerm> : null}
         </dl>
+        {cloud ? <p className="api-stats-caption">云端调用统计不保存请求和回复正文。</p> : <>
         <div className="api-stats-detail-tabs">
             <Tabs value={tab} onValueChange={(next) => setTab(next as DetailTab)}>
                 <TabsList variant="line">
@@ -55,6 +56,7 @@ function CallDetail({ record }: { record: CallRecord }) {
             {value ? <Button type="button" variant="ghost" size="xs" onClick={() => void copy()}>{copied === tab ? "已复制" : "复制"}</Button> : null}
         </div>
         {value ? <pre className="api-stats-detail-pre">{JSON.stringify(value, null, 2)}</pre> : <p className="api-stats-caption">{emptyText}</p>}
+        </>}
     </>;
 }
 

@@ -1,7 +1,8 @@
 import type { ModelExecutionConfig } from "@infinite-canvas/shared/model-execution";
 import type { ModelCallFinished, ModelCallKind, ModelCallRequest, ModelCallResponse, ModelCallStarted, ModelCallUpstream, ModelCallUsage } from "@infinite-canvas/shared/model-calls";
-import { ModelExecutionError, modelErrorMessages } from "@infinite-canvas/shared/model-http";
+import { ModelExecutionError, modelErrorMessages, type ModelTask } from "@infinite-canvas/shared/model-http";
 import { emitPluginEvent } from "@workbench/lib/plugins/runtime";
+import { storage } from "@workbench/services/storage/runtime";
 import { findModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
 import type { ModelAdapter } from "./types";
 
@@ -62,7 +63,19 @@ export function summarizeMessages(messages: readonly { role: string; content: st
     }));
 }
 
+// 云端视频通过任务接口等待结果，不经过浏览器的 queryVideoTask。
+function reportVideoResult(task: ModelTask) {
+    if (task.action !== "video" || task.status === "running" || task.status === "paused") return;
+    const finishedAt = Date.now();
+    emitPluginEvent("model.call.finished", {
+        id: crypto.randomUUID(), kind: "video-query", model: task.model, startedAt: task.createdAt, finishedAt,
+        durationMs: finishedAt - task.createdAt, request: { taskId: task.taskId }, response: { taskStatus: task.status },
+        status: task.status === "completed" ? "success" : task.status === "cancelled" ? "cancelled" : "failed", errorCode: task.code,
+    });
+}
+
 export function observeModels(adapter: ModelAdapter): ModelAdapter {
+    const tasks = adapter.tasks;
     const run = async <T>(
         kind: ModelCallKind,
         config: ModelExecutionConfig,
@@ -86,6 +99,22 @@ export function observeModels(adapter: ModelAdapter): ModelAdapter {
     };
     return {
         ...adapter,
+        ...(tasks && storage.kind === "cloud" && { tasks: {
+            ...tasks,
+            async wait(id, options) {
+                const task = await tasks.wait(id, { ...options, onTerminalFailure: failed => {
+                    reportVideoResult(failed);
+                    options?.onTerminalFailure?.(failed);
+                } });
+                reportVideoResult(task);
+                return task;
+            },
+            async cancel(...args) {
+                const task = await tasks.cancel(...args);
+                if (task) reportVideoResult(task);
+                return task;
+            },
+        } satisfies NonNullable<ModelAdapter["tasks"]> }),
         generateImages: (request, options) => run("image", request.call, options?.signal,
             { prompt: request.prompt, images: request.images.length, options: { ...request.options } },
             (images) => ({ images: images.length }),

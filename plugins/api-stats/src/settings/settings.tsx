@@ -5,7 +5,7 @@ import { RadioGroup, RadioGroupItem } from "@infinite-canvas/plugin-sdk/ui/radio
 import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import type { PluginContext, PluginSettings } from "@infinite-canvas/plugin-sdk";
 import { Overview } from "../components/overview";
-import { saveStatisticsSettings, type StatisticsSettings } from "../lib/statistics";
+import { cloud, saveStatisticsSettings, type StatisticsSettings } from "../lib/statistics";
 import { statistics } from "../setup";
 
 function StatisticsPreferences({ ctx }: { ctx: PluginContext }) {
@@ -34,13 +34,13 @@ function StatisticsPreferences({ ctx }: { ctx: PluginContext }) {
             </div>
             <Switch id="stats-recording" aria-describedby="stats-recording-description" checked={value.recordingEnabled} disabled={saving || ctx.signal.aborted} onCheckedChange={(checked) => { setValue({ ...value, recordingEnabled: checked }); setResult(undefined); }} />
         </div>
-        <div className="api-stats-recording">
+        {cloud ? <p className="api-stats-description">调用统计按账号保存在云端，仅记录模型、渠道、状态、耗时和已返回的用量等信息，不保存提示词和回复正文。</p> : <div className="api-stats-recording">
             <div className="api-stats-recording-label">
                 <Label htmlFor="stats-payloads">记录请求与返回内容</Label>
                 <p id="stats-payloads-description" className="api-stats-description">包含提示词、消息文本、模型返回文本，以及图片、音频和视频调用实际发给模型服务的请求与返回（含服务地址），仅保存在本机插件存储。密钥会打码，图片等文件只保留类型和大小；提示词和返回文本最多保留 8000 字，并保留最近 12 条消息。</p>
             </div>
             <Switch id="stats-payloads" aria-describedby="stats-payloads-description" checked={value.capturePayloads !== false} disabled={saving || ctx.signal.aborted} onCheckedChange={(checked) => { setValue({ ...value, capturePayloads: checked }); setResult(undefined); }} />
-        </div>
+        </div>}
         <div className="api-stats-recording">
             <div className="api-stats-recording-label">
                 <Label htmlFor="stats-sidebar">在侧栏显示调用统计</Label>

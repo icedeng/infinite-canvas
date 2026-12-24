@@ -1,18 +1,21 @@
 import dayjs from "dayjs";
 import type { ModelCallFinished, ModelCallKind, ModelCallStarted, PluginContext } from "@infinite-canvas/plugin-sdk";
 
+declare const WAYVIA_CLOUD: boolean;
+export const cloud = typeof WAYVIA_CLOUD !== "undefined" && WAYVIA_CLOUD;
+
 export type StatisticsSettings = {
     /** 打开统计页面时使用的时间范围。 */
     defaultPeriod: "today" | "week" | "month" | "all";
     /** 是否记录新开始的调用，已在进行的调用仍会完成记录。 */
     recordingEnabled: boolean;
-    /** 是否记录请求与返回摘要；默认开启，可在插件配置中关闭。 */
+    /** 仅本地版本可选择记录请求与返回摘要。 */
     capturePayloads: boolean;
     /** 是否在侧栏显示「调用统计」入口。 */
     showInSidebar: boolean;
 };
 
-export const defaultStatisticsSettings: StatisticsSettings = { defaultPeriod: "month", recordingEnabled: true, capturePayloads: true, showInSidebar: false };
+export const defaultStatisticsSettings: StatisticsSettings = { defaultPeriod: "month", recordingEnabled: true, capturePayloads: !cloud, showInSidebar: false };
 
 const MAX_PROMPT = 8000;
 const MAX_MESSAGE = 4000;
@@ -25,8 +28,9 @@ function clip(text: string, limit: number) {
 /** 摘要文本按上限截断；实际请求由宿主打码密钥、替换编码数据后原样保存。 */
 function compactEvent<T extends ModelCallStarted | ModelCallFinished>(event: T, capture: boolean): T {
     if (!capture) {
-        const { request: _request, response: _response, upstream: _upstream, ...rest } = event as T & { request?: unknown; response?: unknown; upstream?: unknown };
-        return rest as T;
+        const { request: _request, response, upstream: _upstream, errorMessage, ...rest } = event as T & Partial<ModelCallFinished>;
+        // 异步视频仅保留合并最终状态所需的任务标识，云端不另存上游错误正文。
+        return { ...rest, ...(!cloud && errorMessage && { errorMessage }), ...(response?.video?.taskId && { response: { video: response.video } }) } as T;
     }
     const request = event.request && {
         ...event.request,
@@ -141,7 +145,7 @@ export async function createStatistics(ctx: PluginContext) {
         pending.add(write);
         return write;
     };
-    const capture = () => snapshot.settings.capturePayloads !== false;
+    const capture = () => !cloud && snapshot.settings.capturePayloads !== false;
     const update = (records: CallRecord[]) => {
         snapshot = { ...snapshot, records };
         return save();
@@ -165,7 +169,7 @@ export async function createStatistics(ctx: PluginContext) {
     });
     // 仍在生成的查询不写记录；最终结果更新状态、总耗时，并追加最后一次查询的实际请求。
     const finishVideo = (event: ModelCallFinished) => {
-        if (event.status === "success" && event.response?.taskStatus === "pending" || event.status === "cancelled") return;
+        if (event.status === "success" && event.response?.taskStatus === "pending" || event.status === "cancelled" && event.response?.taskStatus !== "cancelled") return;
         const target = snapshot.records.find((record) => record.kind === "video" && (record.status === "running" || record.status === "interrupted") && record.response?.video?.taskId === event.request?.taskId);
         if (!target) return;
         const query = compactEvent(event, capture());
@@ -174,7 +178,7 @@ export async function createStatistics(ctx: PluginContext) {
             status: event.status,
             finishedAt: event.finishedAt,
             durationMs: event.finishedAt - record.startedAt,
-            errorMessage: event.errorMessage,
+            errorMessage: query.errorMessage,
             errorCode: event.errorCode,
             ...(record.response && { response: { ...record.response, taskStatus: event.response?.taskStatus ?? "failed" } }),
             ...(record.upstream && query.upstream && { upstream: [...record.upstream, ...query.upstream] }),
