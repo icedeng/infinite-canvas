@@ -11,6 +11,12 @@
 
 Compose 将 `pending-media` 独立命名卷挂到 `/var/lib/wayvia/pending-media`，仅供 API 用户读写加密暂存原件。重建容器时复用该卷，不要执行 `down -v`。监测磁盘空间，备份和恢复时保留与任务库匹配的暂存卷、对象和独立主密钥。回滚至不支持暂存的版本前先关闭执行器，保留卷并核对未完成归档。
 
+## 工作台插件
+
+在已安装冻结锁文件依赖的干净快照中执行 `pnpm exec node deploy/wayvia/build-plugins.mjs /绝对路径/新目录`。脚本按指定清单构建导演台、全景、多格式渲染、调用统计、主题和模板。调用统计的云端构建不保存请求和回复正文。按 [云端插件说明](../../apps/canvas-api/README.md#云端插件) 核对源码、依赖与清单摘要，保留仍在使用的版本。
+
+将产物独立放到服务器 Web 目录以外，在 Compose 发布环境中用 `CANVAS_PLUGIN_ROOT` 指定该目录的绝对路径。未指定时挂载空清单。API 只读加载，切换前检查在途任务，保留旧目录和发布环境以便回退。后续发布沿用原路径即可。管理员在 `/admin/plugins` 选择部署版本并复核密码后生效。仅更新目录不会自动启用插件。
+
 ## 共享 Caddy 与 Cloudflare
 
 - 更新 Compose 前先应用本目录 Caddyfile 的 `header_up X-Canvas-Client-IP` 配置。只允许经核对的 Cloudflare 网段回源，由 Caddy 使用 `CF-Connecting-IP` 覆盖客户端自带的同名内部头。禁止其他入口直达 API 或透传用户提供的 `X-Canvas-Client-IP`。Compose 启用 `CANVAS_REGISTRATION_PROXY=caddy` 后，缺失或无效的来源地址会让取图和注册返回 503。发布时用不同出口检查限额独立，并确认超限响应带 `Retry-After`。

@@ -21,8 +21,15 @@ services:
       CANVAS_REGISTRATION_PROXY: caddy
       CANVAS_MASTER_KEY_FILE: /run/secrets/canvas_master
       CANVAS_PENDING_DIR: /var/lib/wayvia/pending-media
+      CANVAS_PLUGIN_DIRECTORY: /opt/wayvia/plugins
     volumes:
       - pending-media:/var/lib/wayvia/pending-media
+      - type: bind
+        source: ${CANVAS_PLUGIN_ROOT:-./empty-plugins}
+        target: /opt/wayvia/plugins
+        read_only: true
+        bind:
+          create_host_path: false
     secrets:
       - canvas_master
 volumes:

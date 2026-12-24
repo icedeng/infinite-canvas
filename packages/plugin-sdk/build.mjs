@@ -23,7 +23,7 @@ export async function buildPlugin(metaUrl, overrides = {}) {
     };
     const manifest = (await describe(pkg)).infiniteCanvas;
     const watch = process.argv.includes("--watch");
-    const publicDir = overrides.publicDir && fileURLToPath(overrides.publicDir);
+    const publicDir = process.env.CANVAS_PLUGIN_BUILD_DIR || (overrides.publicDir && fileURLToPath(overrides.publicDir));
     const assets = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".mp3", ".wav"];
     const clientFiles = {
         name: "client-files",
