@@ -1,4 +1,4 @@
-import { cloudPreferences } from "@infinite-canvas/shared/wayvia";
+import { cloudPreferences, platformPrefix } from "@infinite-canvas/shared/wayvia";
 import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { useMemo } from "react";
 import { create } from "zustand";
@@ -360,8 +360,14 @@ function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
 }
 
 function pickDefaultModel(config: AiConfig, capability: ModelCapability, current: string) {
+    if (current) return normalizeModelOptionValue(current, config.channels);
     const options = selectableModelsByCapability(config, capability);
-    const normalized = normalizeModelOptionValue(current, config.channels);
-    return current ? normalized : options[0] || "";
+    const first = options[0] || "";
+    if (storage.kind !== "cloud" || !first.startsWith(platformPrefix)) return first;
+    // 仅在尚未选择默认模型时，优先使用同一平台渠道中与渠道名不同的模型。
+    const target = findGroupModel(config, first)!;
+    const preferred = target.group.models.find(model => model.capability === capability &&
+        model.name.toLowerCase() !== target.channel.name.toLowerCase());
+    return preferred ? encodeGroupModel(target.group.id, preferred.name) : first;
 }
 

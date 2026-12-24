@@ -16,7 +16,8 @@ function ChannelForm({ channel, onClose, onSaved }: {
     channel?: PlatformChannel; onClose: () => void; onSaved: (item: PlatformChannel) => void;
 }) {
     const form = useRef<HTMLFormElement>(null);
-    const [models, setModels] = useState<DraftModel[]>(channel?.models ?? [{ name: "", scriptId: "openai-text" }]);
+    const [name, setName] = useState(channel?.name ?? "");
+    const [models, setModels] = useState<DraftModel[]>(channel?.models ?? []);
     const [choices, setChoices] = useState<string[]>();
     const [picking, setPicking] = useState(false);
     const mismatches = models.filter(protocolMismatch).length;
@@ -47,7 +48,6 @@ function ChannelForm({ channel, onClose, onSaved }: {
     }
     async function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const name = new FormData(event.currentTarget).get("name");
         const entries = models.map(({ name, scriptId }) => ({ name: name.trim(), scriptId }));
         if (!entries.length || entries.some(model => !model.name)) return setError("请至少填写一个完整的模型 ID。");
         if (new Set(entries.map(model => model.name)).size !== entries.length) return setError("同一渠道的模型 ID 不能重复。");
@@ -68,7 +68,7 @@ function ChannelForm({ channel, onClose, onSaved }: {
             </DialogHeader>
             <form ref={form} onSubmit={save}>
                 <fieldset disabled={busy} className="grid min-w-0 gap-4">
-                    <label className={field}>渠道名称<Input name="name" required defaultValue={channel?.name} placeholder="用户可见的名称" /></label>
+                    <label className={field}>渠道名称<Input name="name" required autoComplete="off" value={name} onChange={event => setName(event.target.value)} placeholder="用户可见的名称" /></label>
                     <label className={field}>服务地址<Input name="baseUrl" type="url" required defaultValue={channel?.baseUrl}
                         placeholder="https://api.example.com/v1" onChange={() => setChoices(undefined)} />
                         <span className="text-xs text-muted-foreground">支持服务器可访问的 HTTP 和 HTTPS 地址，可指定端口。HTTP 会明文传输密钥和请求内容，仅建议在可信网络使用。</span></label>
@@ -98,12 +98,13 @@ function ChannelForm({ channel, onClose, onSaved }: {
                             protocolMismatch(item) ? { name: item.name, scriptId: suggestedScript(item.name) } : item))}>全部采用建议</Button>
                     </div>}
                     <datalist id="platform-model-options">{choices?.map(item => <option key={item} value={item} />)}</datalist>
+                    {!models.length && <p className="text-sm text-muted-foreground">请拉取并勾选模型，或点击「添加模型」手动填写模型 ID。</p>}
                     <div className="grid min-w-0 gap-3">
                         {models.map((model, index) => {
                             const warning = protocolMismatch(model);
                             const suggested = suggestedScript(model.name);
                             return <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
-                                <Input className="col-span-full sm:col-span-1" aria-label={`模型 ID ${index + 1}`} value={model.name} required
+                                <Input className="col-span-full sm:col-span-1" aria-label={`模型 ID ${index + 1}`} value={model.name} required autoComplete="off"
                                     list="platform-model-options" placeholder="输入或选择模型 ID" onChange={event => change(index, renameModel(model, event.target.value))} />
                                 <ModelType scriptId={model.scriptId} />
                                 <select aria-label={`调用协议 ${index + 1}`} aria-describedby={warning ? `protocol-warning-${index}` : undefined}
@@ -111,8 +112,10 @@ function ChannelForm({ channel, onClose, onSaved }: {
                                     value={model.scriptId} onChange={event => change(index, { ...model, scriptId: event.target.value as DraftModel["scriptId"], manual: true })}>
                                     {cloudScripts.map(id => <option key={id} value={id}>{cloudScriptLabels[id]}</option>)}
                                 </select>
-                                <Button type="button" variant="ghost" size="icon" aria-label={`移除模型 ${index + 1}`} disabled={models.length === 1}
+                                <Button type="button" variant="ghost" size="icon" aria-label={`移除模型 ${index + 1}`}
                                     onClick={() => setModels(items => items.filter((_, i) => i !== index))}><Trash2 /></Button>
+                                {model.name.trim() && model.name.trim().toLowerCase() === name.trim().toLowerCase() &&
+                                    <p className="col-span-full text-xs text-muted-foreground">模型 ID 与渠道名称相同，请核对上游是否提供该模型。若为误填，请移除此项。</p>}
                                 {warning && <div id={`protocol-warning-${index}`} className="col-span-full flex flex-wrap items-center gap-2 text-xs">
                                     <TriangleAlert aria-hidden className="size-3.5 text-destructive" />
                                     建议使用 {cloudScriptLabels[suggested]}
