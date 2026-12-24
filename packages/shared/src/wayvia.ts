@@ -325,7 +325,7 @@ export type RecoveryItem = {
 export type RecoveryList = {items:RecoveryItem[]; requestId:string};
 export type PersonalTask = Pick<GenerationDetail,"id" | "kind" | "model" | "platform" | "status" | "problem" | "projectId" | "createdAt" | "suspended"> & {
     taskId: string | null; projectTitle:string | null; projectDeleted:boolean;
-    outputs: { id: string; ordinal: number; mime: string | null; review:keyof typeof reviewStates|null }[];
+    outputs: { id: string; ordinal: number; mime: string | null; previewId: string | null; review:keyof typeof reviewStates|null }[];
 };
 export const taskStates: Record<string, string> = {
     queued: "排队中", running: "执行中", waiting: "等待上游", archiving: "归档中", completed: "已完成",

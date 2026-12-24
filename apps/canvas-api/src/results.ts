@@ -105,7 +105,7 @@ results.post("/:id/preview", async (req, res) => {
         WHERE o.id=$1 AND o.asset_id IS NOT NULL AND t.kind IN ('image','video','audio')`, [uuid.parse(req.params.id), reference]);
     if (!item) throw new ApiError(404, "生成结果或参考素材不存在");
     const preview = !original && item.preview_key;
-    if (!preview && !item.mime.startsWith("image/")) return res.sendStatus(204);
+    if (!preview && (!reference || !item.mime.startsWith("image/"))) return res.sendStatus(204);
     if (!process.env.CANVAS_MASTER_KEY_FILE || !process.env.CANVAS_S3_ORIGINS || (!preview && !item.object_key)) {
         throw new ApiError(409, "媒体暂不可用");
     }
@@ -114,12 +114,12 @@ results.post("/:id/preview", async (req, res) => {
     try {
         await log(res, reference ? "results.reference" : "results.thumbnail", item);
         if (preview || original) return res.json({ url: await store.read(preview || item.object_key) });
-        // 归档不依赖用户打开工作台。缺少预览的历史图片也按需缩放，不写入用户工作区。
+        // 普通上传的参考图可能没有缩略图，保留按需缩放。
         const controller = new AbortController();
         res.on("close", () => controller.abort());
         const blob = await store.reference(item.object_key, controller.signal);
-        const { default: sharp } = await import("sharp");
-        const image = await sharp(await blob.arrayBuffer()).rotate().resize(768, 768, { fit: "inside", withoutEnlargement: true }).webp({ quality: 86 }).toBuffer();
+        const { thumbnail } = await import("./output-previews.js");
+        const image = await thumbnail(Buffer.from(await blob.arrayBuffer()));
         res.type("image/webp").send(image);
     } finally { store.close(); }
 });

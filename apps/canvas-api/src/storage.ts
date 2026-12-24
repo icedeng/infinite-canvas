@@ -98,7 +98,7 @@ export function storage(p: StoredProfile) {
         removeStaging: (user:string,id:string,etag:string) => client.send(new DeleteObjectCommand({
             ...object(`${p.prefix}/staging/${user}/${id}`),IfMatch:etag,
         })),
-        head: (key: string) => client.send(new HeadObjectCommand(object(key))),
+        head: (key: string, signal?: AbortSignal) => client.send(new HeadObjectCommand(object(key)), { abortSignal: signal }),
         async digest(key: string, etag: string) {
             const { Body } = await client.send(new GetObjectCommand({ ...object(key), IfMatch: etag }));
             if (!Body) throw new ApiError(422, "附件无法读取");

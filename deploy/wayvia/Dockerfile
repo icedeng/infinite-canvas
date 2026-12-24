@@ -6,6 +6,7 @@ COPY apps/canvas-api/package.json apps/canvas-api/
 COPY packages/shared/package.json packages/shared/
 COPY packages/model-runtime/package.json packages/model-runtime/
 RUN --mount=type=cache,target=/pnpm/store pnpm --filter @infinite-canvas/canvas-api... install --prod --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY packages/shared/src packages/shared/src
 COPY packages/model-runtime/src packages/model-runtime/src
 COPY apps/canvas-api/src apps/canvas-api/src

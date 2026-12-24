@@ -26,9 +26,11 @@ async function listHistory(req:Request,res:Response,mediaOnly:boolean) {
     const { rows } = await db.query(`SELECT t.id,j.client_id AS "taskId",t.kind,t.model,${source},t.status,t.problem,t.project_id AS "projectId",
         p.title AS "projectTitle",p.deleted_at IS NOT NULL AS "projectDeleted",
         t.created_at AS "createdAt",coalesce(j.suspended,false) AS suspended,
-        coalesce((SELECT json_agg(json_build_object('id',coalesce(o.asset_id,o.id),'mime',a.mime,'ordinal',o.ordinal,'review',
+        coalesce((SELECT json_agg(json_build_object('id',coalesce(o.asset_id,o.id),'mime',a.mime,'ordinal',o.ordinal,'previewId',v.id,'review',
             (SELECT r.state FROM canvas.output_reviews r WHERE r.output_id=o.id ORDER BY version DESC LIMIT 1)) ORDER BY o.ordinal)
             FROM canvas.task_outputs o LEFT JOIN canvas.assets a ON o.asset_id=a.id AND o.user_id=a.user_id
+            LEFT JOIN canvas.visible_assets v ON v.user_id=a.user_id AND v.collection='previews'
+                AND v.storage_key=a.storage_key AND v.object_key IS NOT NULL
             WHERE o.user_id=t.user_id AND o.task_id=t.id),'[]') AS outputs
         FROM canvas.generation_tasks t LEFT JOIN canvas.projects p ON p.user_id=t.user_id AND p.project_id=t.project_id
         LEFT JOIN canvas.media_jobs j ON j.task_id=t.id AND j.user_id=t.user_id

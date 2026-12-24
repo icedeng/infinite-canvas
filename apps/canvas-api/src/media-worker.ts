@@ -10,6 +10,7 @@ import { timing, type MediaInput } from "./media.js";
 import { ApiError } from "./session.js";
 import { failureReason, profile, storage, uploadLimit } from "./storage.js";
 import { pendingMedia, preparePendingMedia } from "./pending-media.js";
+import { missingPreviews, savePreview } from "./output-previews.js";
 import { upstream } from "./upstream.js";
 import { seal, unseal } from "./vault.js";
 import { canDispatch } from "./quotas.js";
@@ -128,6 +129,7 @@ async function archive(job: Job, signal: AbortSignal, originals?: (Buffer | unde
     const store = storage(p);
     const { kind } = job.input;
     const sources = job.sources!;
+    const uploaded = new Map<number, Buffer>();
     let saved = 0;
     const expected = job.input.kind === "image" ? Math.max(job.input.options.count,sources.length) : sources.length;
     const problems = new Set<string>();
@@ -173,6 +175,8 @@ async function archive(job: Job, signal: AbortSignal, originals?: (Buffer | unde
                     step = "校验写入结果";
                     head = await store.head(objectKey);
                     if (head.ContentLength !== data.length || head.ContentType !== mime) throw new Error();
+                    // 复用内联结果和单件下载，避免多图链接任务在内存里累积整批原件。
+                    if (kind !== "audio" && (originals?.[ordinal] || sources.length === 1)) uploaded.set(ordinal, data);
                 }
                 step = "校验存储对象类型和大小";
                 const mime = mediaMime.parse(head.ContentType);
@@ -195,6 +199,14 @@ async function archive(job: Job, signal: AbortSignal, originals?: (Buffer | unde
             }
         }
     } finally { store.close(); }
+    // 先保全整批原件。预览失败不改变任务结果，补归档时也检查已登记的输出。
+    if (kind !== "audio") {
+        try {
+            for (const row of await missingPreviews(job.task_id)) {
+                await savePreview(row, signal, uploaded.get(row.ordinal));
+            }
+        } catch (error) { console.error(failureReason("查询缺失预览", error), job.task_id); }
+    }
     if (saved === expected) return release(job,"completed");
     await release(job,saved ? "partial" : "archive_failed",
         `已归档 ${saved}/${expected} 项。${[...problems].join("。")}。补归档不会重新生成。`,true);

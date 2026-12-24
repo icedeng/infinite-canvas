@@ -52,12 +52,18 @@ inventory.get("/assets",async (req,res) => {
             coalesce(refs.links,'[]') AS links
         FROM canvas.assets a JOIN canvas.users u ON a.user_id=u.id JOIN canvas.storage_profiles p ON a.profile_id=p.id
         CROSS JOIN LATERAL (
-            SELECT json_agg(json_build_object('kind',kind,'id',ref) ORDER BY kind,ref) AS links
-            FROM canvas.asset_links WHERE user_id=a.user_id AND asset_id=a.id
+            SELECT json_agg(json_build_object('kind',kind,'id',ref) ORDER BY kind,ref) AS links,array_agg(ref) AS ids
+            FROM (
+                SELECT kind,ref FROM canvas.asset_links WHERE user_id=a.user_id AND asset_id=a.id
+                UNION ALL
+                SELECT 'output',o.task_id::text FROM canvas.assets original
+                JOIN canvas.task_outputs o ON o.user_id=original.user_id AND o.asset_id=original.id
+                WHERE a.collection='previews' AND a.object_key IS NOT NULL AND original.user_id=a.user_id
+                AND original.storage_key=a.storage_key AND original.collection IN ('images','media')
+            ) related
         ) refs
         WHERE ($1::text IS NULL OR lower(u.username)=lower($1))
-        AND ($2::text IS NULL OR a.id::text=$2 OR EXISTS (
-            SELECT 1 FROM canvas.asset_links WHERE user_id=a.user_id AND asset_id=a.id AND ref=$2))
+        AND ($2::text IS NULL OR a.id::text=$2 OR $2=ANY(refs.ids))
         AND ($3::text IS NULL OR a.collection=$3)
     ) SELECT * FROM files WHERE ($4::text IS NULL OR state=$4) ORDER BY "updatedAt" DESC,id LIMIT $5 OFFSET $6`,
     [input.username || null,input.id || null,input.collection,input.state,input.count+1,input.offset]);
