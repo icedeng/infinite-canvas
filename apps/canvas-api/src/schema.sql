@@ -255,6 +255,7 @@ CREATE INDEX IF NOT EXISTS recent_tasks ON canvas.generation_tasks(created_at DE
 CREATE INDEX IF NOT EXISTS owner_tasks ON canvas.generation_tasks(user_id,created_at DESC,id DESC);
 ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS channel_id text;
 ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS provider_host text;
+ALTER TABLE canvas.generation_tasks ADD COLUMN IF NOT EXISTS text_input jsonb;
 CREATE INDEX IF NOT EXISTS channel_activity ON canvas.generation_tasks(user_id,channel_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS canvas.task_outputs (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -455,7 +456,7 @@ CREATE TABLE IF NOT EXISTS canvas.incident_events (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(task_id,version)
 );
-CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-prompts-1'::text AS version;
+CREATE OR REPLACE VIEW canvas.schema_version AS SELECT 'wayvia-task-input-1'::text AS version;
 CREATE TABLE IF NOT EXISTS canvas.plugin_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     version integer NOT NULL DEFAULT 1,

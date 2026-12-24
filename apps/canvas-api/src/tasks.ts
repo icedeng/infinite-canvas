@@ -107,9 +107,15 @@ async function inspect(req: Request, res: Response, outputId?: string) {
         const { rows: [task] } = await client.query(`SELECT ${columns},t.user_id,
             coalesce(j.suspended,false) AS suspended,
             CASE WHEN j.task_id IS NOT NULL THEN coalesce((j.input->'options'->>'count')::double precision,1) END AS requested,
-            jsonb_array_length(j.sources) AS received
-            FROM canvas.generation_tasks t LEFT JOIN canvas.media_jobs j ON j.task_id=t.id
-            JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, allowed]);
+            jsonb_array_length(j.sources) AS received,
+            CASE WHEN $3 THEN coalesce(t.text_input, CASE WHEN j.task_id IS NOT NULL THEN jsonb_build_object(
+                'prompt',j.input->>'prompt','options',j.input->'options',
+                'references',ARRAY(SELECT m.asset_id FROM jsonb_array_elements_text(j.input->'images') WITH ORDINALITY k
+                    LEFT JOIN canvas.assets a ON a.user_id=t.user_id AND a.collection='images' AND a.storage_key=k.value AND a.object_key IS NOT NULL
+                    LEFT JOIN canvas.media_inputs m ON m.task_id=t.id AND m.user_id=t.user_id AND m.asset_id=a.id
+                    ORDER BY k.ordinality)) END) END AS submission
+            FROM canvas.generation_tasks t LEFT JOIN canvas.media_jobs j ON j.task_id=t.id AND j.user_id=t.user_id
+            JOIN canvas.users u ON u.id=t.user_id WHERE t.id=$1 AND $2`, [id, allowed, current.admin && !outputId]);
         const outputs = task ? (await client.query(`SELECT o.id, o.ordinal, a.mime, a.bytes,
             (SELECT json_build_object('version',r.version,'state',r.state,'reason',r.reason,'at',r.created_at,'actor',u.username,
                 'reviewer',reviewer.username)
@@ -135,6 +141,10 @@ async function inspect(req: Request, res: Response, outputId?: string) {
     }
     const output = result.outputs[0];
     if (output.body !== null) return res.json({ text: output.body });
+    return previewAsset(res, output);
+}
+
+async function previewAsset(res: Response, output: { key: string | null; profile: string }) {
     if (!output.key || !process.env.CANVAS_MASTER_KEY_FILE || !process.env.CANVAS_S3_ORIGINS) throw new ApiError(409, "原件暂不可用");
     const { profile, storage } = await import("./storage.js");
     const store = storage(await profile(output.profile));
@@ -143,6 +153,19 @@ async function inspect(req: Request, res: Response, outputId?: string) {
 }
 
 tasks.get("/:id", async (req, res) => { await inspect(req, res); });
+tasks.post("/:id/references/:assetId/preview", async (req, res) => {
+    const actor = await admin(req);
+    const id = uuid.parse(req.params.id);
+    const assetId = uuid.parse(req.params.assetId);
+    const { rows: [asset] } = await db.query(`SELECT t.user_id,a.profile_id AS profile,a.object_key AS key
+        FROM canvas.generation_tasks t JOIN canvas.assets a ON a.user_id=t.user_id AND a.collection='images' AND a.id=$2
+        WHERE t.id=$1 AND (t.text_input->'references' ? a.id::text OR EXISTS (
+            SELECT 1 FROM canvas.media_inputs m WHERE m.task_id=t.id AND m.user_id=t.user_id AND m.asset_id=a.id))`, [id,assetId]);
+    await db.query(`INSERT INTO canvas.audit_logs (actor_id,action,subject_id,resource_id,resource_key,request_id)
+        VALUES ($1,$2,$3,$4,$5,$6)`, [actor.id,asset ? "task.reference" : "task.reference.denied",asset?.user_id,id,assetId,res.locals.requestId]);
+    if (!asset) throw new ApiError(404, "任务参考图不存在");
+    await previewAsset(res, asset);
+});
 tasks.post("/:id/outputs/:outputId/preview", async (req, res) => {
     z.object({}).strict().parse(req.body);
     await inspect(req, res, uuid.parse(req.params.outputId));

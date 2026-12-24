@@ -68,7 +68,7 @@ export function GenerationHistory() {
             <Button variant="ghost" disabled={pending} onClick={() => void load()}><RefreshCw />刷新</Button>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">关页后已受理的媒体任务继续处理。文本和聊天回复可能中断，已保存的结果可在这里查看。</p>
-        <p className="mt-1 text-sm text-muted-foreground">管理员可查看任务及输出，包括媒体生成的提示词、朗读文本和参考素材。</p>
+        <p className="mt-1 text-sm text-muted-foreground">管理员可查看各任务的本轮聊天输入、提示词、朗读文本、参考图和生成结果。</p>
         <form action="/history" className="my-6 grid grid-cols-2 items-end gap-3 lg:grid-cols-[1fr_1.4fr_1.4fr_auto]">
             <label className="col-span-2 grid gap-1.5 text-sm lg:col-span-1">生成类型
                 <select name="kind" defaultValue={filters.get("kind") ?? ""} className="h-11 rounded-md border bg-background px-2">

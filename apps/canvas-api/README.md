@@ -24,7 +24,7 @@ pnpm --filter @infinite-canvas/canvas-api start
 
 工作台使用 `canvas.preferences` 分账号保存生成偏好、平台订阅、私人提示词来源与私人拉取周期，运行角色需要查询、插入与更新权限。私人来源内容按账号在设备上缓存，平台提示词由 API 同步至 PostgreSQL。主题和视口按设备保留。
 
-升级提示词库前先备份数据库，按锁文件安装依赖，用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`。确认 `canvas.schema_version` 为 `wayvia-prompts-1`，同步更新 API 与 Web。运行角色需要 `canvas.prompt_sources`、`canvas.prompts`、`canvas.prompt_reviews` 的 `SELECT`、`INSERT`、`UPDATE` 权限，以及 `canvas.prompt_sync_logs` 的 `SELECT`、`INSERT` 和对应序列的使用权限。初始化失败会回滚事务，排除权限或名称冲突后再执行。重复初始化按标识跳过已有来源。
+升级提示词库前先备份数据库，按锁文件安装依赖，用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`。确认 `canvas.schema_version` 为 `wayvia-task-input-1`，同步更新 API 与 Web。运行角色需要 `canvas.prompt_sources`、`canvas.prompts`、`canvas.prompt_reviews` 的 `SELECT`、`INSERT`、`UPDATE` 权限，以及 `canvas.prompt_sync_logs` 的 `SELECT`、`INSERT` 和对应序列的使用权限。初始化失败会回滚事务，排除权限或名称冲突后再执行。重复初始化按标识跳过已有来源。
 
 在「工作台与站点 → 提示词来源」管理公共目录。原有七个标准来源默认启用并沿用工作台的 30 分钟周期。扩展来源默认每日同步并订阅，OpenNana 公开合集待核对授权，默认停用且仅手动同步。停用只影响成员访问与定时同步，管理员仍可手动同步和查看。升级已有库时，初始化只补缺失的来源，需在管理端逐项确认旧预设的启用、订阅和同步方式。API 按单执行进程运行，每分钟检查到期来源。只连接解析到公网的 HTTPS 域名，不跟随重定向，不传用户凭据。同步失败保留上次成功的条目，错误写入同步记录。未添加固定请求超时、响应大小限制或自动重试。若 DNS 返回代理保留地址，请在部署环境使用可解析真实公网地址的 DNS。
 
@@ -50,7 +50,7 @@ pnpm --filter @infinite-canvas/canvas-api start
 
 ## 账号安全
 
-升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-prompts-1`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，`canvas.registration_attempts` 的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限及 `canvas.registration_captchas` 的 `SELECT`、`INSERT`、`DELETE` 权限。按锁文件安装依赖，同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
+升级已有库时，先备份并用初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.schema_version` 为 `wayvia-task-input-1`。为 API 运行角色补授 `canvas.registration_codes` 的 `SELECT`、`INSERT`、`UPDATE` 权限，`canvas.registration_attempts` 的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限及 `canvas.registration_captchas` 的 `SELECT`、`INSERT`、`DELETE` 权限。按锁文件安装依赖，同步更新 API 和 Web。初始化失败会回滚事务，请暂停发布并检查权限与用户状态约束。已有库无需重新创建管理员。
 
 在 `/admin/security` 选择自助注册方式，输入管理员密码并确认更新。切换只影响新注册，已有账号、定向激活链接和待审批申请保留。自助注册只创建普通账号。只读维护期间不能提交注册。
 
@@ -174,6 +174,8 @@ pnpm --filter @infinite-canvas/canvas-api start
 `/admin/results` 按输出逐项浏览已归档的图片、视频和音频，覆盖平台与个人渠道。仅管理员可查询、搜索媒体提示词和朗读文本、查看生成参数及任务关联的参考素材。`POST /api/canvas/admin/results/search` 同时返回分类计数和分页结果，关键词不进入 URL。详情按输出 ID 查询，原件沿用任务预览授权，参考图必须匹配同一用户和任务的输入记录。列表通过短期签名链接直接读取已保存的图片缩略图和视频封面。缺少预览时显示占位，仍可打开原件。普通上传的参考图缺少预览时按需缩放。
 
 `/admin/tasks` 支持按账号、任务 ID、模型、类型、状态和时间筛选，点击详情后按需查看已保留的模型正文。非流式上下文摘要和仅调用工具的步骤不提供正文预览。任务和生成结果接口均不返回完整对话上下文或渠道凭据。结果查询、详情和预览授权记录在 `/admin/audit`。当前只在文本流正常结束或捕获中断时落库正文，进程意外终止可能丢失未落库的片段。
+
+升级任务详情前，备份并以初始化角色执行 `pnpm --filter @infinite-canvas/canvas-api init-db`，确认 `canvas.generation_tasks.text_input` 已创建后再更新 API 与 Web。文本和流式聊天随任务登记本轮用户消息、推理强度和已核实的参考图编号，不保存原始报文、签名链接、系统指令或完整对话。旧文本任务及内部压缩请求未留存输入。媒体沿用 `media_jobs.input` 和 `media_inputs`，无需回填。仅管理员可在任务详情读取提交内容，包括失败任务。参考图通过 `POST /api/canvas/admin/tasks/:id/references/:assetId/preview` 按任务和账号授权并记录审计。
 
 任务详情按原始序号显示已归档结果和缺项。管理员逐项验证密码、填写复核原因，可标记待复核、已核实，或限制某个媒体结果。已核实可解除限制。用户在 `/history` 查看状态，复核原因仅管理员可见。运行角色需能读取 `canvas.visible_assets` 并读取和追加 `canvas.output_reviews`。
 

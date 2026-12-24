@@ -4,7 +4,7 @@ import { createParser } from "eventsource-parser";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { buildModelApiUrl } from "@infinite-canvas/model-runtime/script";
-import { cloudTextScripts } from "@infinite-canvas/shared/wayvia";
+import { cloudTextScripts, type GenerationSubmission } from "@infinite-canvas/shared/wayvia";
 import { config } from "./config.js";
 import { connection, disconnected } from "./channels.js";
 import { db, transaction } from "./db.js";
@@ -39,17 +39,36 @@ const chat = identity.extend({
     }),
 }).strict();
 
-async function imageUrl(user: string, key: string) {
-    const { rows: [asset] } = await db.query(`SELECT profile_id,object_key FROM canvas.visible_assets WHERE user_id=$1
+type TextRequest = z.infer<typeof text> | z.infer<typeof chat>;
+
+// 只保留本轮用户输入，排除历史、系统指令、工具消息和内部上下文压缩请求。
+function textSubmission(input: TextRequest, assets: WeakMap<object, string>): GenerationSubmission | null {
+    if ("body" in input && !input.body.stream) return null;
+    const messages = "body" in input ? (input.scriptId === "openai-text" ? input.body.input : input.body.messages) : input.messages;
+    const content = messages?.filter(message => message.role === "user").at(-1)?.content;
+    const parts = Array.isArray(content) ? content : [];
+    const prompt = typeof content === "string" ? content : parts
+        .filter(part => ["text", "input_text"].includes(part.type) && typeof part.text === "string")
+        .map(part => part.text).join("\n");
+    const references = parts.filter(part => assets.has(part)).map(part => assets.get(part)!);
+    const effort = "body" in input
+        ? input.body.reasoning_effort ?? z.object({ effort: z.string() }).safeParse(input.body.reasoning).data?.effort
+        : input.reasoningEffort;
+    return { prompt, references, options: effort ? { reasoningEffort: effort } : {} };
+}
+
+async function imageUrl(user: string, key: string, part: object, assets: WeakMap<object, string>) {
+    const { rows: [asset] } = await db.query(`SELECT id,profile_id,object_key FROM canvas.visible_assets WHERE user_id=$1
         AND collection='images' AND storage_key=$2 AND object_key IS NOT NULL`, [user, key]);
     if (!asset || !process.env.CANVAS_S3_ORIGINS) throw new ApiError(422, "参考图片不可用");
+    assets.set(part, asset.id);
     const { storage, profile } = await import("./storage.js");
     const store = storage(await profile(asset.profile_id));
     try { return await store.read(asset.object_key); }
     finally { store.close(); }
 }
 
-async function requestBody(input: z.infer<typeof text> | z.infer<typeof chat>, user: string) {
+async function requestBody(input: TextRequest, user: string, assets: WeakMap<object, string>) {
     const responses = input.scriptId === "openai-text";
     if ("body" in input) {
         const { body } = input;
@@ -64,7 +83,7 @@ async function requestBody(input: z.infer<typeof text> | z.infer<typeof chat>, u
                 if (["image_url", "input_image"].includes(part?.type)) {
                     const key = responses ? part.image_url : part.image_url?.url;
                     if (typeof key !== "string" || !/^(image|draft-media):/.test(key)) throw new ApiError(422, "聊天仅支持本人已保存的参考图");
-                    const url = await imageUrl(user, key);
+                    const url = await imageUrl(user, key, part, assets);
                     part.image_url = responses ? url : { url };
                 } else if (!["text", "input_text", "output_text", "refusal"].includes(part?.type)) {
                     throw new ApiError(400, "不支持此消息内容");
@@ -77,7 +96,7 @@ async function requestBody(input: z.infer<typeof text> | z.infer<typeof chat>, u
         role: message.role,
         content: typeof message.content === "string" ? message.content : await Promise.all(message.content.map(async part => {
             if (part.type === "text") return { type: responses ? message.role === "assistant" ? "output_text" : "input_text" : "text", text: part.text };
-            const url = await imageUrl(user, part.storageKey);
+            const url = await imageUrl(user, part.storageKey, part, assets);
             return responses ? { type: "input_image", image_url: url } : { type: "image_url", image_url: { url } };
         })),
     })));
@@ -108,16 +127,18 @@ models.post(["/execute", "/chat"], async (req, res) => {
     const closed = disconnected(res);
     const signal = operationSignal(config.CANVAS_TEXT_SECONDS, closed);
     const responses = input.scriptId === "openai-text";
-    const body = await requestBody(input, user.id);
+    const assets = new WeakMap<object, string>();
+    const body = await requestBody(input, user.id, assets);
+    const submission = textSubmission(input, assets);
     const { task, channel } = await transaction(async client => {
         const owner = await account(req,client);
         const kind = agent ? "chat" : "text";
         await checkGeneration(client,owner.id,kind);
         const channel = await connection(owner.id,input.groupId,input.revision,input,client);
-        const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks (user_id,project_id,kind,model,script_id,status,request_id,channel_id,provider_host)
-            SELECT $1::uuid,$2::text,$3,$4,$5,'running',$6,$7,$8 WHERE $2::text IS NULL OR EXISTS (
+        const { rows: [task] } = await client.query(`INSERT INTO canvas.generation_tasks (user_id,project_id,kind,model,script_id,status,request_id,channel_id,provider_host,text_input)
+            SELECT $1::uuid,$2::text,$3,$4,$5,'running',$6,$7,$8,$9::jsonb WHERE $2::text IS NULL OR EXISTS (
                 SELECT 1 FROM canvas.projects WHERE user_id=$1 AND project_id=$2 AND deleted_at IS NULL) RETURNING id`,
-        [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId,channel.channelId,channel.host]);
+        [owner.id,input.projectId,kind,input.model,input.scriptId,res.locals.requestId,channel.channelId,channel.host,submission]);
         if (!task) throw new ApiError(404, "画布不存在");
         return { task, channel };
     });

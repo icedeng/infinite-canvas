@@ -315,7 +315,11 @@ export type GenerationOutput = {
 };
 export type AssignedOutput = Pick<GenerationOutput,"id"|"ordinal"|"mime"|"bytes"> & { taskId:string; at:string };
 export type FaultSummary = Pick<GenerationSummary,"id"|"requestId"|"kind"|"status"|"createdAt">;
+export type GenerationSubmission = {
+    prompt: string; references: (string | null)[]; options: Record<string, string | number | null>;
+};
 export type GenerationDetail = GenerationSummary & {
+    submission: GenerationSubmission | null;
     outputs: GenerationOutput[]; suspended: boolean; requested:number|null; received:number|null;
 };
 export const recoveryActions = {waiting:"继续查询视频", archiving:"补归档"};

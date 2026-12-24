@@ -86,7 +86,7 @@ export function AccountForm({ activation, token, registration }: { activation: b
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         {setup && !token ? <p role="alert" className="mt-4">链接不完整，请重新打开原始链接或联系管理员重发。</p> : <>
             <p role="status" className="mt-3 leading-6 text-muted-foreground">{hint}</p>
-            <p className="mt-2 text-sm text-muted-foreground">管理员可查看生成任务及输出，包括媒体生成的提示词、朗读文本和参考素材。</p>
+            <p className="mt-2 text-sm text-muted-foreground">管理员可查看各任务的本轮聊天输入、提示词、朗读文本、参考图和生成结果。</p>
             <form key={title} onSubmit={submit} className="mt-8 space-y-5">
                 {!setup && <label className="grid gap-2 font-medium">账号<Input className="h-11" name="username" required autoComplete="username" defaultValue={result?.username} /></label>}
                 {acceptsRegistrationCode(signup) && <label className="grid gap-2 font-medium">邀请码{signup === "mixed" && "（选填）"}
