@@ -9,6 +9,7 @@ import { canvasApi, errorMessage } from "@/lib/canvas-api";
 export function GenerationHistory() {
     const filters = new URLSearchParams(location.search);
     const [rows,setRows] = useState<PersonalTask[]>([]);
+    const [thumbnails,setThumbnails] = useState<Record<string,string>>({});
     const [mediaEnabled,setMediaEnabled] = useState(false);
     const [next,setNext] = useState<string | null>(null);
     const [pending,setPending] = useState(false);
@@ -29,6 +30,9 @@ export function GenerationHistory() {
             setMediaEnabled(page.mediaEnabled);
             setRows(previous => before ? previous.concat(page.items) : page.items);
             setNext(page.next);
+            const ids = page.items.flatMap(task => task.outputs.flatMap(item => item.previewId && item.review !== "restricted" ? [item.previewId] : []));
+            const urls = ids.length ? await canvasApi<Record<string,string>>("/assets/read-urls", { ids }).catch(() => ({})) : {};
+            setThumbnails(previous => before ? { ...previous, ...urls } : urls);
         } catch (reason) { setError(errorMessage(reason)); }
         finally { setPending(false); }
     }
@@ -97,7 +101,10 @@ export function GenerationHistory() {
                     {task.problem && <p className="mt-2 text-sm text-destructive">{task.problem}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {task.outputs.map(item => <Button key={item.id} disabled={pending || item.review==="restricted"} variant="outline" onClick={() => void open(task,item)}>
+                    {task.outputs.map(item => <Button key={item.id} disabled={pending || item.review==="restricted"} variant="outline" className={item.previewId ? "h-auto p-1.5 pr-3" : undefined} onClick={() => void open(task,item)}>
+                        {item.previewId && item.review !== "restricted" && thumbnails[item.previewId] && <img key={thumbnails[item.previewId]}
+                            src={thumbnails[item.previewId]} alt="" referrerPolicy="no-referrer" className="size-12 rounded object-contain"
+                            onError={event => { event.currentTarget.hidden = true; }} />}
                         结果 {item.ordinal+1} · {item.review ? reviewStates[item.review] : "查看"}
                     </Button>)}
                     {mediaEnabled && task.taskId && task.suspended && ["queued","waiting","partial","archive_failed"].includes(task.status) && <Button disabled={pending} onClick={() => setAction({ task,resume: true })}>{task.status === "queued" ? "继续排队" : task.status === "waiting" ? "继续查询" : "补归档"}</Button>}

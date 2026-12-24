@@ -52,7 +52,7 @@ export async function resolveImageInput(input: string | Blob, options?: ImageRea
     }
 }
 
-/** 已保存的图片直接复用原键，其余内容写入新键；仅在开启缩略图设置时生成缩略图。 */
+/** 云端模型结果直接复用服务端保存的原件和预览。 */
 export async function uploadImage(input: string | Blob, options?: ImageReadOptions): Promise<UploadedImage> {
     const result = await resolveImageInput(input, options);
     throwIfAborted(options?.signal);
@@ -73,7 +73,7 @@ export async function saveImageBlob(blob: Blob) {
 }
 
 export async function saveImageThumbnailIfEnabled(storageKey: string, blob: Blob) {
-    if (!useConfigStore.getState().config.generateImageThumbnails) return;
+    if (storage.kind === "cloud" || !useConfigStore.getState().config.generateImageThumbnails) return;
     if (await storage.previews.getItem<Blob>(storageKey)) return;
     await writeImageThumbnail(storageKey, blob);
 }

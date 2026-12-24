@@ -23,7 +23,7 @@ export async function uploadMediaFile(input: string | Blob, prefix = "file", sig
     signal?.throwIfAborted();
     const existingKey = asset?.collection === "media" ? asset.key : undefined;
     const storageKey = existingKey || `${prefix}:${nanoid()}`;
-    const { poster, ...meta } = await readMediaInfo(blob, signal);
+    const { poster, ...meta } = await readMediaInfo(blob, signal, !existingKey || storage.kind !== "cloud");
     signal?.throwIfAborted();
     if (!existingKey) await store.setItem(storageKey, blob);
     // 视频封面与图片缩略图同库同键保存，播放器未加载视频时直接展示。
@@ -32,16 +32,16 @@ export async function uploadMediaFile(input: string | Blob, prefix = "file", sig
 }
 
 export async function mediaBlobMetadata(blob: Blob, signal?: AbortSignal): Promise<Pick<UploadedFile, "width" | "height" | "durationMs">> {
-    const { poster: _poster, ...meta } = await readMediaInfo(blob, signal);
+    const { poster: _poster, ...meta } = await readMediaInfo(blob, signal, false);
     return meta;
 }
 
-async function readMediaInfo(blob: Blob, signal?: AbortSignal): Promise<Pick<UploadedFile, "width" | "height" | "durationMs"> & { poster?: Blob }> {
+async function readMediaInfo(blob: Blob, signal: AbortSignal | undefined, capturePoster: boolean): Promise<Pick<UploadedFile, "width" | "height" | "durationMs"> & { poster?: Blob }> {
     signal?.throwIfAborted();
     const read = blob.type.startsWith("video/") ? readVideoMeta : blob.type.startsWith("audio/") ? readAudioMeta : undefined;
     if (!read) return {};
     const url = URL.createObjectURL(blob);
-    try { return await read(url, signal); }
+    try { return await read(url, signal, capturePoster); }
     finally { URL.revokeObjectURL(url); }
 }
 
@@ -62,7 +62,7 @@ export async function readMediaBlob(storageKey: string | undefined, url: string 
     } finally { signal?.throwIfAborted(); }
 }
 
-function readVideoMeta(url: string, signal?: AbortSignal) {
+function readVideoMeta(url: string, signal: AbortSignal | undefined, capturePoster: boolean) {
     signal?.throwIfAborted();
     return new Promise<{ width: number; height: number; durationMs?: number; poster?: Blob }>((resolve, reject) => {
         const video = document.createElement("video");
@@ -92,7 +92,7 @@ function readVideoMeta(url: string, signal?: AbortSignal) {
         signal?.addEventListener("abort", abort, { once: true });
         video.muted = true;
         video.onloadedmetadata = () => {
-            if (!video.videoWidth) return done();
+            if (!capturePoster || !video.videoWidth) return done();
             video.onseeked = capture;
             video.currentTime = Math.min(0.1, (video.duration || 0.2) / 2);
         };
